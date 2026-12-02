@@ -155,3 +155,65 @@ export type NewsItem = {
 };
 
 export type NewsResponse = { source: string; items: NewsItem[]; refresh_error?: string | null; disclaimer: string };
+
+export type Metrics = {
+  n: number;
+  accuracy: number;
+  accuracy_ci95: number;
+  up_rate: number;
+  naive_accuracy: number;
+  brier: number;
+  log_loss: number;
+  precision_up: number | null;
+  recall_up: number | null;
+  share_called_up: number;
+  range_coverage_90: number;
+  mae_return_pct: number;
+  brier_skill_vs_base_rate?: number;
+};
+export type Verdict = { reliable: boolean; reason: string };
+type Group = Record<string, { n: number; accuracy: number; brier: number }>;
+export type Evaluation = {
+  overall: Metrics | null;
+  verdict: Verdict;
+  calibration?: { n: number; mean_forecast: number; observed_up_rate: number }[];
+  by_symbol?: Group;
+  by_sector?: Group;
+  by_regime?: Record<string, Group>;
+};
+export type Backtest = Evaluation & {
+  created_at: string;
+  first_test_date: string;
+  last_test_date: string;
+  n_predictions: number;
+  symbols: string[];
+  config: { min_train_sessions: number; refit_every_sessions: number; window: string; features: string[]; target: string };
+};
+export type Factor = { feature: string; label: string; value: number | null; contribution: number };
+export type Forecast = {
+  model_version: string;
+  is_primary: boolean;
+  made_at: string;
+  as_of_session: string;
+  target_session: string;
+  horizon: string;
+  direction: "up" | "down";
+  p_up: number;
+  p_down: number;
+  last_close: number;
+  range_90: { low: number; high: number; method: string };
+  positive_factors: Factor[];
+  negative_factors: Factor[];
+  outcome: { actual_close: number; actual_return_pct: number; went_up: boolean } | null;
+};
+export type StockForecast = {
+  symbol: string;
+  primary_model: string;
+  forecasts: Forecast[];
+  backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string }>;
+  live_90d: Record<string, { overall: Metrics | null; verdict: Verdict }>;
+  upcoming_events: unknown[];
+  upcoming_events_note: string;
+  disclaimer: string;
+};
+export type Performance = { window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; disclaimer: string };

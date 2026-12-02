@@ -24,6 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="hover:text-ink">Dashboard</Link>
               <Link href="/scanner" className="hover:text-ink">Scanner</Link>
               <Link href="/news" className="hover:text-ink">News</Link>
+              <Link href="/accuracy" className="hover:text-ink">Forecasts</Link>
             </nav>
             <form action="/search" className="ml-auto w-full sm:w-64">
               <label htmlFor="q" className="sr-only">Search symbol</label>

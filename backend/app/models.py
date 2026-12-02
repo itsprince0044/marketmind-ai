@@ -94,3 +94,52 @@ class NewsItem(Base):
     event_date: Mapped[date | None] = mapped_column(Date)  # when the event happened (report / transaction date)
     details: Mapped[dict] = mapped_column(JSON)  # items, insider trades, text tone, enrichment errors
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ModelRun(Base):
+    """One walk-forward backtest of a forecasting method: out-of-sample metrics only."""
+
+    __tablename__ = "model_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_version: Mapped[str] = mapped_column(String(40), index=True)
+    market: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    first_test_date: Mapped[date] = mapped_column(Date)
+    last_test_date: Mapped[date] = mapped_column(Date)
+    n_predictions: Mapped[int]
+    symbols: Mapped[list] = mapped_column(JSON)
+    metrics: Mapped[dict] = mapped_column(JSON)  # overall, calibration, by_symbol, by_regime, config
+
+
+class Prediction(Base):
+    """A live forecast, written BEFORE its target session opens. Append-only: never updated."""
+
+    __tablename__ = "predictions"
+    __table_args__ = (UniqueConstraint("instrument_id", "model_version", "target_session"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="CASCADE"), index=True)
+    model_version: Mapped[str] = mapped_column(String(40))
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    as_of_session: Mapped[date] = mapped_column(Date)  # last bar the model saw
+    target_session: Mapped[date] = mapped_column(Date, index=True)
+    horizon: Mapped[str] = mapped_column(String(10))  # "1d"
+    p_up: Mapped[float] = mapped_column(Float)
+    last_close: Mapped[float] = mapped_column(Float)
+    range_low: Mapped[float] = mapped_column(Float)  # 90% interval for the target close
+    range_high: Mapped[float] = mapped_column(Float)
+    train_rows: Mapped[int]
+    inputs: Mapped[dict] = mapped_column(JSON)  # feature values + contributions: the exact input snapshot
+
+
+class PredictionOutcome(Base):
+    """What actually happened, filled in after the target session closes."""
+
+    __tablename__ = "prediction_outcomes"
+
+    prediction_id: Mapped[int] = mapped_column(ForeignKey("predictions.id", ondelete="CASCADE"), primary_key=True)
+    actual_close: Mapped[float] = mapped_column(Float)
+    actual_return_pct: Mapped[float] = mapped_column(Float)
+    went_up: Mapped[bool]
+    scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

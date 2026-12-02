@@ -1,6 +1,24 @@
 # MarketMind AI — Architecture & Plan
 
-Status: Phase 4 done (news intelligence from SEC filings). Later phases below are plans, not built code.
+Status: Phase 5 done (forecasting + accuracy tracker). Later phases below are plans, not built code.
+
+Phase 5 notes:
+- Target: next-session close-to-close direction. Features (`app/forecasting/dataset.py`): returns,
+  RSI, MACD, distance from SMAs, relative volume, volatility, 52-week position, and SPY market features.
+  No news features yet: SEC data must cover the training period first, and only facts known at
+  `published_at` may be used (never the Phase 4 label).
+- Leakage guards, each covered by a test: features ignore future bars; a target exists only when the
+  next stored bar is the next exchange session; walk-forward trains only on dates before each test
+  block; a random walk shows no skill (it would if anything leaked).
+- Walk-forward: expanding window, first 504 sessions training-only, refit every 21 sessions.
+  For horizons over one session an embargo gap is needed before 7/30-day forecasts are added.
+- First real result (AAPL, 4,243 out-of-sample sessions 2010–2026): base rate 52.9%, logistic 52.2%,
+  LightGBM 50.9%; 90% range coverage 88.5%. No method beats the base rate, and the UI says so.
+- Live forecasts are append-only (`predictions`), outcomes separate (`prediction_outcomes`). Models are
+  retrained at predict time instead of saving model files: the version string identifies the method.
+- XGBoost and PyTorch skipped: LightGBM covers gradient boosting, and nothing yet justifies deep learning.
+
+Phase 4 status: done (news intelligence from SEC filings).
 
 Phase 4 notes:
 - Source: SEC EDGAR only (official, free, public domain). No media headlines or macro news yet

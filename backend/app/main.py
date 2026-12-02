@@ -16,6 +16,7 @@ from app.models import IngestionRun, Instrument, PriceBar
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.twelvedata import TwelveDataProvider
+from app.forecasting.service import latest_backtests, live_performance, stock_forecast
 from app.services.indicators import compute_indicators
 from app.services.ingestion import MARKETS, ingest_symbol
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
@@ -255,3 +256,26 @@ def stock_news(
     items = list_news(session, now, symbol=symbol, category=category and category.value, label=label, limit=limit)
     return {"symbol": symbol, "source": "SEC EDGAR", "items": items, "refresh_error": refresh_error,
             "disclaimer": DISCLAIMER}
+
+
+@app.get("/api/v1/stocks/{symbol}/forecast")
+def forecast(
+    symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict:
+    """Latest recorded next-session forecasts for a stock, with factors and the models' track records.
+    Read-only: forecasts are only created by `python -m app.forecast predict`, before the target session."""
+    return stock_forecast(session, symbol, datetime.now(timezone.utc))
+
+
+@app.get("/api/v1/forecasts/performance")
+def forecast_performance(
+    session: Annotated[Session, Depends(get_session)],
+    window: Annotated[int, Query(description="days: 7, 30, 90 or 365")] = 30,
+) -> dict:
+    """Accuracy tracker: live forecasts scored against real outcomes, plus the latest walk-forward backtests."""
+    if window not in (7, 30, 90, 365):  # Literal[int] doesn't coerce query strings, so check explicitly
+        raise HTTPException(status_code=422, detail="window must be 7, 30, 90 or 365")
+    now = datetime.now(timezone.utc)
+    return {"window_days": window, "live": live_performance(session, now, window),
+            "backtest": latest_backtests(session), "disclaimer": DISCLAIMER}

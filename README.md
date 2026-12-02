@@ -1,6 +1,6 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 4 (company events from SEC filings, with evidence-based assessments).**
+AI-assisted stock market intelligence platform. **Current status: Phase 5 (next-session forecasts with walk-forward validation and an accuracy tracker).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works
@@ -24,6 +24,12 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
   to the filing, and a **bullish / bearish / uncertain** label with every reason listed. The label
   combines the event type, a rough finance word count of the press release, and the stock's
   measured, market-adjusted price reaction. It is an interpretation, not a prediction.
+- **Forecasts** (Phase 5): next-session P(up)/P(down), a 90% price range, and the factors behind
+  each forecast, from three methods: base rate (the bar to beat), logistic regression and LightGBM.
+  Every forecast is stored before its session opens and scored after it closes. A walk-forward
+  backtest reports out-of-sample accuracy, Brier score, calibration and range coverage, by stock,
+  industry and market condition. A model is only called reliable if it beats the base rate by
+  more than sampling error. **On AAPL 2010–2026, none does**, which is the expected, honest result.
 
 ## Setup
 
@@ -55,6 +61,16 @@ python -m app.ingest --news --universe universe/us_core.txt   # last 365 days of
 
 Load **SPY** prices too, so reactions can be compared with the market.
 
+## Forecasts
+
+```bash
+python -m app.forecast backtest   # walk-forward evaluation of all methods (occasionally; ~30 s per symbol)
+python -m app.forecast score      # daily after ingesting prices: grade forecasts whose session has closed
+python -m app.forecast predict    # daily after the close, before the next open: forecast the next session
+```
+
+`predict` refuses to run once the target session has opened. Forecasts are never created by the web app.
+
 ## Run the API
 
 ```bash
@@ -69,6 +85,8 @@ uvicorn app.main:app --reload
   for new filings when the last check is over 6 hours old (`refresh=false` to skip)
 - `GET /api/v1/news?category=&label=&limit=30` — latest stored events across all symbols
 - `GET /api/v1/news/categories` — event categories
+- `GET /api/v1/stocks/{symbol}/forecast` — latest recorded forecasts, factors and track records (read-only)
+- `GET /api/v1/forecasts/performance?window=30` — accuracy tracker (7/30/90/365 days) plus latest backtests
 - `GET /api/v1/stocks/{symbol}/daily?start_date=&end_date=&outputsize=300` — stored bars + indicators.
   If the symbol isn't stored or is stale, it is fetched from the provider first
   (`refresh=false` serves stored data only). If that fails,

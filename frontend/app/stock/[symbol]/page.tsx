@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { ForecastPanel } from "@/components/ForecastPanel";
 import { NewsList } from "@/components/NewsList";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Bar, type Daily, type NewsResponse } from "@/lib/api";
+import { api, type Bar, type Daily, type NewsResponse, type StockForecast } from "@/lib/api";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 
 const RANGES = { "3M": 63, "6M": 126, "1Y": 252, "5Y": 1260, Max: 5000 } as const;
@@ -164,11 +165,20 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </Panel>
       </div>
 
+      <Suspense fallback={<Panel title="Next-session outlook"><p className="px-3 py-4 text-muted">Loading forecast…</p></Panel>}>
+        <StockForecastPanel symbol={meta.symbol} />
+      </Suspense>
+
       <Suspense fallback={<Panel title="Company events (SEC filings)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
         <StockNews symbol={meta.symbol} />
       </Suspense>
     </div>
   );
+}
+
+async function StockForecastPanel({ symbol }: { symbol: string }) {
+  const res = await api<StockForecast>(`/api/v1/stocks/${encodeURIComponent(symbol)}/forecast`);
+  return res.ok ? <ForecastPanel data={res.data} /> : <Notice>{res.error}</Notice>;
 }
 
 async function StockNews({ symbol }: { symbol: string }) {

@@ -120,3 +120,34 @@ def test_missing_api_key():
     with pytest.raises(ProviderError) as exc:
         TwelveDataProvider("")
     assert exc.value.status_code == 503
+
+
+def test_refresh_false_never_calls_provider(client):
+    provider = use_provider(FakeProvider({"AAPL": ROWS}))
+    assert client.get("/api/v1/stocks/AAPL/daily", params={"refresh": False}).status_code == 404
+    assert provider.calls == []
+    client.get("/api/v1/stocks/AAPL/daily")
+    body = client.get("/api/v1/stocks/AAPL/daily", params={"refresh": False}).json()
+    assert len(provider.calls) == 1 and body["latest"]["date"] == "2025-06-30"
+
+
+def test_search(client):
+    use_provider(FakeProvider({"AAPL": ROWS, "AMZN": ROWS, "MSFT": ROWS}))
+    for s in ("AAPL", "AMZN", "MSFT"):
+        client.get(f"/api/v1/stocks/{s}/daily")
+    body = client.get("/api/v1/stocks", params={"q": "a"}).json()
+    assert body == [{"symbol": "AAPL", "exchange": "NASDAQ", "latest_session": "2025-06-30"},
+                    {"symbol": "AMZN", "exchange": "NASDAQ", "latest_session": "2025-06-30"}]
+    assert client.get("/api/v1/stocks", params={"q": "A%"}).status_code == 422
+
+
+def test_market_status(client):
+    body = client.get("/api/v1/market/status").json()
+    assert body["exchange_timezone"] == "America/New_York"
+    assert isinstance(body["is_open"], bool)
+    assert body["next_open"] and body["next_close"] and body["last_completed_session"]
+
+
+def test_scanner_signals(client):
+    body = client.get("/api/v1/scanner/signals").json()
+    assert "unusual_volume" in body and "buyers or sellers" in body["unusual_volume"]

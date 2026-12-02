@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-bg: #0a0d12;
+  --color-panel: #10141b;
+  --color-raised: #161b24;
+  --color-line: #222a36;
+  --color-ink: #dfe3ea;
+  --color-muted: #7c8696;
+  --color-up: #26b77a;
+  --color-down: #e5534b;
+  --color-accent: #d9a93f;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+
+/* numbers line up in columns */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+input,
+select {
+  color-scheme: dark;
+}

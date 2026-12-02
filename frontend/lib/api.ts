@@ -1,0 +1,123 @@
+// Server-side client for the FastAPI backend. Only used in server components,
+// so the backend URL never reaches the browser.
+const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+
+export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
+
+export async function api<T>(path: string): Promise<Result<T>> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + path);
+  } catch {
+    return { ok: false, status: 0, error: `Backend unreachable at ${BASE}. Is uvicorn running?` };
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = body?.detail;
+    const error = typeof detail === "string" ? detail : detail ? JSON.stringify(detail) : res.statusText;
+    return { ok: false, status: res.status, error };
+  }
+  return { ok: true, data: body as T };
+}
+
+type N = number | null;
+
+export type Bar = {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  change: N;
+  change_pct: N;
+  return_20d: N;
+  sma_20: N;
+  sma_50: N;
+  sma_200: N;
+  rsi_14: N;
+  macd: N;
+  macd_signal: N;
+  macd_hist: N;
+  macd_cross: N;
+  sma_20_50_cross: N;
+  sma_50_200_cross: N;
+  avg_volume_20: N;
+  relative_volume: N;
+  volatility_20d: N;
+  change_zscore: N;
+  high_52w: N;
+  low_52w: N;
+  pct_from_52w_high: N;
+  pct_from_52w_low: N;
+};
+
+export type Validation = {
+  calendar: string;
+  rows_received: number;
+  rows_accepted: number;
+  rejected: { date: string | null; issue: string }[];
+  missing_sessions: string[];
+  dropped_in_progress_session: string | null;
+  last_completed_session: string | null;
+  is_stale: boolean;
+};
+
+export type Daily = {
+  meta: {
+    symbol: string;
+    exchange: string | null;
+    mic_code: string | null;
+    currency: string | null;
+    exchange_timezone: string | null;
+    source: string | null;
+    data_type: string;
+    price_adjustment: string | null;
+    served_at: string;
+    last_ingestion: {
+      finished_at: string;
+      status: string;
+      mode: string;
+      rows_rejected: number;
+      error: string | null;
+    } | null;
+    refresh_error: string | null;
+    disclaimer: string;
+  };
+  validation: Validation;
+  latest: Bar | null;
+  bars: Bar[];
+};
+
+export type ScanRow = Pick<
+  Bar,
+  | "date" | "close" | "change_pct" | "volume" | "avg_volume_20" | "relative_volume" | "rsi_14" | "macd"
+  | "macd_signal" | "macd_hist" | "sma_20" | "sma_50" | "sma_200" | "return_20d" | "volatility_20d"
+  | "change_zscore" | "high_52w" | "low_52w" | "pct_from_52w_high" | "pct_from_52w_low"
+> & { symbol: string; exchange: string | null; dollar_volume: number; is_stale: boolean };
+
+export type Scan = {
+  market: string;
+  signal: string | null;
+  signal_description: string | null;
+  expected_session: string;
+  symbols_scanned: number;
+  stale_symbols: string[];
+  matches: number;
+  results: ScanRow[];
+  data_type: string;
+};
+
+export type MarketStatus = {
+  market: string;
+  calendar: string;
+  exchange_timezone: string;
+  exchange_time: string;
+  is_open: boolean;
+  next_open: string;
+  next_close: string;
+  last_completed_session: string;
+  data_type: string;
+};
+
+export type SearchHit = { symbol: string; exchange: string | null; latest_session: string | null };

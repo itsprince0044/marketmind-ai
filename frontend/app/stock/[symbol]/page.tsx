@@ -1,0 +1,221 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import PriceChart from "@/components/PriceChart";
+import { Notice, Panel } from "@/components/ui";
+import { api, type Bar, type Daily } from "@/lib/api";
+import { compact, num, pct, sessionDate, tone } from "@/lib/format";
+
+const RANGES = { "3M": 63, "6M": 126, "1Y": 252, "5Y": 1260, Max: 5000 } as const;
+type Range = keyof typeof RANGES;
+
+export default function StockPage({ params, searchParams }: PageProps<"/stock/[symbol]">) {
+  return (
+    <Suspense fallback={<p className="text-muted">Loading… (first visit to a symbol fetches its history from the provider)</p>}>
+      <Stock params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">, "params" | "searchParams">) {
+  const symbol = (await params).symbol.toUpperCase();
+  const rangeParam = (await searchParams).range;
+  const range: Range = typeof rangeParam === "string" && rangeParam in RANGES ? (rangeParam as Range) : "1Y";
+  const res = await api<Daily>(`/api/v1/stocks/${encodeURIComponent(symbol)}/daily?outputsize=${RANGES[range]}`);
+
+  if (!res.ok) {
+    return (
+      <div className="space-y-3">
+        <h1 className="text-xl font-semibold">{symbol}</h1>
+        <Notice>{res.status === 404 ? `No US daily data found for ${symbol}.` : res.error}</Notice>
+      </div>
+    );
+  }
+  const { meta, validation: v, latest: l, bars } = res.data;
+  if (!l) return <Notice>No valid bars stored for {symbol}.</Notice>;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{meta.symbol}</h1>
+          <p className="text-xs text-muted">{[meta.exchange, meta.mic_code, meta.currency].filter(Boolean).join(" · ")}</p>
+        </div>
+        <div className="flex items-baseline gap-3">
+          <span className="num text-3xl">{num(l.close)}</span>
+          <span className={`num text-lg ${tone(l.change)}`}>{l.change != null && l.change > 0 ? "+" : ""}{num(l.change)}</span>
+          <span className={`num text-lg ${tone(l.change_pct)}`}>{pct(l.change_pct)}</span>
+        </div>
+        <p className="text-xs text-muted sm:ml-auto sm:text-right">
+          Close of {sessionDate(l.date)} · end-of-day, not live
+          <br />
+          Source: {meta.source} · {meta.price_adjustment}-adjusted · times in {meta.exchange_timezone}
+        </p>
+      </div>
+
+      {(v.is_stale || meta.refresh_error) && (
+        <Notice kind="warn">
+          Data may be out of date: latest stored session is {sessionDate(l.date)}
+          {v.last_completed_session && `, latest completed session is ${sessionDate(v.last_completed_session)}`}.
+          {meta.refresh_error && <> Refresh failed: {meta.refresh_error}</>}
+        </Notice>
+      )}
+
+      <Panel
+        title="Daily price"
+        right={
+          <nav className="flex gap-1" aria-label="Chart range">
+            {(Object.keys(RANGES) as Range[]).map((r) => (
+              <Link
+                key={r}
+                href={`/stock/${meta.symbol}?range=${r}`}
+                aria-current={r === range ? "page" : undefined}
+                className={`rounded px-2 py-0.5 text-xs ${r === range ? "bg-raised text-ink" : "text-muted hover:text-ink"}`}
+              >
+                {r}
+              </Link>
+            ))}
+          </nav>
+        }
+      >
+        <PriceChart bars={bars} />
+      </Panel>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title="Key statistics">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 p-3">
+            <Stat label="Open" value={num(l.open)} />
+            <Stat label="Day range" value={`${num(l.low)} – ${num(l.high)}`} />
+            <Stat label="Volume" value={compact(l.volume)} />
+            <Stat label="Avg volume (20d)" value={compact(l.avg_volume_20)} />
+            <Stat label="Relative volume" value={l.relative_volume == null ? "—" : `${num(l.relative_volume)}×`} />
+            <Stat label="20-day return" value={pct(l.return_20d)} className={tone(l.return_20d)} />
+            <Stat label="52-week range" value={`${num(l.low_52w)} – ${num(l.high_52w)}`} />
+            <Stat label="Volatility (20d, ann.)" value={l.volatility_20d == null ? "—" : `${num(l.volatility_20d, 1)}%`} />
+          </dl>
+          {l.high_52w != null && l.low_52w != null && <RangeBar low={l.low_52w} high={l.high_52w} value={l.close} />}
+        </Panel>
+
+        <Panel title="Indicators">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 p-3">
+            <Stat label="RSI 14" value={num(l.rsi_14, 1)} />
+            <Stat label="MACD (12,26,9)" value={num(l.macd)} />
+            <Stat label="MACD signal" value={num(l.macd_signal)} />
+            <Stat label="MACD histogram" value={num(l.macd_hist)} className={tone(l.macd_hist)} />
+            <Stat label="SMA 20" value={num(l.sma_20)} />
+            <Stat label="SMA 50" value={num(l.sma_50)} />
+            <Stat label="SMA 200" value={num(l.sma_200)} />
+            <Stat label="Move vs typical" value={l.change_zscore == null ? "—" : `${num(l.change_zscore, 1)}σ`} />
+          </dl>
+        </Panel>
+
+        <Panel title="Technical readings">
+          <ul className="space-y-1.5 p-3">
+            {readings(l).map((r) => <li key={r}>{r}</li>)}
+          </ul>
+          <p className="border-t border-line px-3 py-2 text-xs text-muted">
+            Facts computed from price and volume. They describe the past, not what happens next.
+          </p>
+        </Panel>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Panel title="Recent sessions">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="text-xs text-muted">
+                  <tr className="border-b border-line">
+                    {["Date", "Open", "High", "Low", "Close", "Chg %", "Volume", "Rel vol"].map((h, i) => (
+                      <th key={h} scope="col" className={`px-3 py-2 font-normal ${i ? "text-right" : "text-left"}`}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="num">
+                  {bars.slice(-10).reverse().map((b) => (
+                    <tr key={b.date} className="border-b border-line/60 last:border-0">
+                      <td className="px-3 py-1.5 whitespace-nowrap">{b.date}</td>
+                      <td className="px-3 py-1.5 text-right">{num(b.open)}</td>
+                      <td className="px-3 py-1.5 text-right">{num(b.high)}</td>
+                      <td className="px-3 py-1.5 text-right">{num(b.low)}</td>
+                      <td className="px-3 py-1.5 text-right">{num(b.close)}</td>
+                      <td className={`px-3 py-1.5 text-right ${tone(b.change_pct)}`}>{pct(b.change_pct)}</td>
+                      <td className="px-3 py-1.5 text-right">{compact(b.volume)}</td>
+                      <td className="px-3 py-1.5 text-right">{b.relative_volume == null ? "—" : `${num(b.relative_volume)}×`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
+
+        <Panel title="Data quality">
+          <dl className="space-y-2 p-3">
+            <Row label="Sessions stored" value={`${v.rows_accepted.toLocaleString()} (${v.calendar} calendar)`} />
+            <Row label="Missing sessions" value={v.missing_sessions.length ? `${v.missing_sessions.length} (latest ${v.missing_sessions.at(-1)})` : "None"} />
+            <Row label="Rejected rows (last fetch)" value={String(meta.last_ingestion?.rows_rejected ?? "—")} />
+            <Row label="Last fetch" value={meta.last_ingestion ? `${meta.last_ingestion.status}, ${meta.last_ingestion.mode}, ${new Date(meta.last_ingestion.finished_at).toISOString().slice(0, 16).replace("T", " ")} UTC` : "—"} />
+            <Row label="Status" value={v.is_stale ? "Stale" : "Current"} />
+          </dl>
+          <p className="border-t border-line px-3 py-2 text-xs text-muted">
+            Company fundamentals (revenue, EPS, P/E, dividends) and news aren&apos;t connected yet.
+          </p>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function readings(l: Bar): string[] {
+  const out: string[] = [];
+  for (const [key, label] of [["sma_20", "SMA 20"], ["sma_50", "SMA 50"], ["sma_200", "SMA 200"]] as const) {
+    const sma = l[key];
+    if (sma != null) out.push(`Close is ${l.close >= sma ? "above" : "below"} its ${label} by ${num(Math.abs((l.close / sma - 1) * 100), 1)}%.`);
+  }
+  if (l.rsi_14 != null) {
+    const zone = l.rsi_14 >= 70 ? "at or above 70, conventionally called overbought" : l.rsi_14 <= 30 ? "at or below 30, conventionally called oversold" : "between 30 and 70";
+    out.push(`RSI 14 is ${num(l.rsi_14, 1)}, ${zone}.`);
+  }
+  if (l.macd != null && l.macd_signal != null) {
+    const cross = l.macd_cross === 1 ? " It crossed above on this session." : l.macd_cross === -1 ? " It crossed below on this session." : "";
+    out.push(`MACD is ${l.macd >= l.macd_signal ? "above" : "below"} its signal line.${cross}`);
+  }
+  if (l.sma_50_200_cross === 1) out.push("SMA 50 crossed above SMA 200 on this session (golden cross).");
+  if (l.sma_50_200_cross === -1) out.push("SMA 50 crossed below SMA 200 on this session (death cross).");
+  if (l.relative_volume != null) out.push(`Volume was ${num(l.relative_volume)}× its 20-session average.`);
+  if (l.pct_from_52w_high != null) out.push(`Close is ${num(Math.abs(l.pct_from_52w_high), 1)}% below the 52-week high.`);
+  return out;
+}
+
+function Stat({ label, value, className = "" }: { label: string; value: string; className?: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className={`num ${className}`}>{value}</dd>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-right">{value}</dd>
+    </div>
+  );
+}
+
+function RangeBar({ low, high, value }: { low: number; high: number; value: number }) {
+  const pos = Math.min(100, Math.max(0, ((value - low) / (high - low || 1)) * 100));
+  return (
+    <div className="px-3 pb-3">
+      <div className="relative h-1.5 rounded bg-raised" role="img" aria-label={`Close is at ${pos.toFixed(0)}% of the 52-week range`}>
+        <div className="absolute top-1/2 h-3 w-1 -translate-y-1/2 rounded bg-accent" style={{ left: `calc(${pos}% - 2px)` }} />
+      </div>
+      <div className="num mt-1 flex justify-between text-xs text-muted">
+        <span>52w low</span>
+        <span>52w high</span>
+      </div>
+    </div>
+  );
+}

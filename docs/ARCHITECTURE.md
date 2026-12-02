@@ -1,6 +1,15 @@
 # MarketMind AI — Architecture & Plan
 
-Status: Phase 2 done (storage, ingestion, scanner). Later phases below are plans, not built code.
+Status: Phase 3 done (web frontend). Later phases below are plans, not built code.
+
+Phase 3 notes:
+- Next.js 16 App Router with Cache Components: pages are server components that fetch from the API
+  inside `<Suspense>`; only the chart runs in the browser. Forms are plain GET forms, so filters and
+  searches are shareable URLs and work without client JavaScript.
+- Not built yet, waiting on data sources: sector performance, economic calendar, fundamentals
+  (P/E, EPS, revenue, dividends), news. Watchlists need user accounts or local storage; deferred.
+
+Phase 2 status: done (storage, ingestion, scanner).
 
 Phase 2 deviations from the plan, on purpose:
 - Plain PostgreSQL, no TimescaleDB (not installed; daily bars for hundreds of symbols don't need it).

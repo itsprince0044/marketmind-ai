@@ -4,8 +4,9 @@ from datetime import date, datetime, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
 
+import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -16,7 +17,7 @@ from app.providers.twelvedata import TwelveDataProvider
 from app.services.indicators import compute_indicators
 from app.services.ingestion import MARKETS, ingest_symbol
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
-from app.services.validation import last_completed_session, validate_daily_bars
+from app.services.validation import get_calendar, last_completed_session, validate_daily_bars
 
 logging.basicConfig(level=get_settings().log_level)
 log = logging.getLogger(__name__)
@@ -57,6 +58,41 @@ def health() -> dict:
     return {"status": "ok", "database": check_database()}
 
 
+@app.get("/api/v1/market/status")
+def market_status(market: Literal["US"] = "US") -> dict:
+    """Exchange clock and session state, from the exchange calendar (holidays and half-days included)."""
+    cal = get_calendar(MARKETS[market])
+    now = datetime.now(timezone.utc)
+    minute = pd.Timestamp(now).floor("min")
+    return {
+        "market": market,
+        "calendar": MARKETS[market],
+        "exchange_timezone": str(cal.tz),
+        "exchange_time": now.astimezone(cal.tz).isoformat(),
+        "is_open": bool(cal.is_open_on_minute(minute)),
+        "next_open": cal.next_open(minute).isoformat(),
+        "next_close": cal.next_close(minute).isoformat(),
+        "last_completed_session": last_completed_session(MARKETS[market], now),
+        "data_type": "end_of_day",
+    }
+
+
+@app.get("/api/v1/stocks")
+def search_stocks(
+    session: Annotated[Session, Depends(get_session)],
+    q: Annotated[str, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> list[dict]:
+    """Search stored instruments by symbol prefix."""
+    rows = session.execute(
+        select(Instrument.symbol, Instrument.exchange, func.max(PriceBar.session_date))
+        .join(PriceBar, isouter=True)
+        .where(Instrument.symbol.startswith(q.upper()))
+        .group_by(Instrument.id).order_by(Instrument.symbol).limit(limit)
+    ).all()
+    return [{"symbol": s, "exchange": e, "latest_session": d} for s, e, d in rows]
+
+
 @app.get("/api/v1/stocks/{symbol}/daily")
 def daily_history(
     symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$", description="US ticker, e.g. AAPL")],
@@ -65,6 +101,7 @@ def daily_history(
     start_date: date | None = None,
     end_date: date | None = None,
     outputsize: Annotated[int, Query(ge=1, le=5000)] = 300,
+    refresh: Annotated[bool, Query(description="false = serve stored data only, never call the provider")] = True,
 ) -> dict:
     """Stored daily bars with indicators. Fetches from the provider first if the stored data is missing or stale."""
     if start_date and end_date and start_date > end_date:
@@ -79,7 +116,10 @@ def daily_history(
         )
 
     latest, refresh_error = stored_latest(), None
-    if latest is None or latest < last_completed_session(MARKETS[market], now):
+    if not refresh:
+        if latest is None:
+            raise HTTPException(status_code=404, detail=f"{symbol} has no stored data")
+    elif latest is None or latest < last_completed_session(MARKETS[market], now):
         if provider is None:
             refresh_error = "TWELVEDATA_API_KEY is not configured"
         else:
@@ -153,3 +193,9 @@ def scanner(
         limit=limit, include_stale=include_stale,
     )
     return result | {"data_type": "end_of_day", "disclaimer": DISCLAIMER}
+
+
+@app.get("/api/v1/scanner/signals")
+def scanner_signals() -> dict[str, str]:
+    """Available scanner signals and what each one means."""
+    return {name: sig.description for name, sig in SIGNALS.items()}

@@ -1,6 +1,6 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 2 (stored US data + stock scanner).**
+AI-assisted stock market intelligence platform. **Current status: Phase 3 (web frontend on top of stored US data + scanner).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works
@@ -14,6 +14,10 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
 - **Indicators**: change/%, 20-day return, SMA 20/50/200, RSI 14, MACD (12,26,9) + crossovers,
   SMA 20/50 and 50/200 crossovers, relative volume, 20-day volatility, move z-score, 52-week range.
 - **Scanner** with 18 signals, numeric filters, sorting; stale symbols are excluded by default and listed.
+- **Web app** (Next.js, `frontend/`): dashboard (market clock, SPY/QQQ, gainers/decliners/most
+  active/unusual volume), stock pages (candlestick chart with SMA 20/50/200 and volume,
+  statistics, indicators, factual technical readings, data-quality panel), scanner with filters
+  and sortable columns, symbol search. Every page shows the session date and that data is end-of-day.
 
 ## Setup
 
@@ -44,8 +48,12 @@ uvicorn app.main:app --reload
 ```
 
 - `GET /health` — API and database status
+- `GET /api/v1/market/status` — exchange time, open/closed, next open/close (holiday-aware)
+- `GET /api/v1/stocks?q=AA` — search stored symbols by prefix
+- `GET /api/v1/scanner/signals` — scanner signals and what each means
 - `GET /api/v1/stocks/{symbol}/daily?start_date=&end_date=&outputsize=300` — stored bars + indicators.
-  If the symbol isn't stored or is stale, it is fetched from the provider first. If that fails,
+  If the symbol isn't stored or is stale, it is fetched from the provider first
+  (`refresh=false` serves stored data only). If that fails,
   stored data is still served with `refresh_error` set and `is_stale: true`.
 - `GET /api/v1/scanner?signal=unusual_volume&min_price=5&limit=20` — scan stored stocks.
   Signals: `gainers losers most_active unusual_volume near_52w_high near_52w_low rsi_overbought
@@ -57,10 +65,25 @@ uvicorn app.main:app --reload
 
 With `TWELVEDATA_API_KEY=demo` only AAPL works.
 
+## Run the web app
+
+Requires Node 20+. With the API running:
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:3000
+```
+
+If port 8000 is already used on your machine, start the API with `--port 8010` and run the
+frontend with `BACKEND_URL=http://127.0.0.1:8010 npm run dev` (or put it in `frontend/.env.local`).
+The frontend calls the API only from the server, so the backend address never reaches the browser.
+
 ## Test
 
 ```bash
-cd backend && pytest
+(cd backend && pytest)
+(cd frontend && npx tsc --noEmit && npm run lint && npm run build)
 ```
 
 Tests use synthetic data, a fake provider and the `marketmind_test` database. They never call the real API.

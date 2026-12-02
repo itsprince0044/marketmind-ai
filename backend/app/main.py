@@ -1,32 +1,55 @@
 import logging
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
-from typing import Annotated
+from enum import StrEnum
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import check_database
+from app.db import check_database, get_session, init_db
+from app.models import IngestionRun, Instrument, PriceBar
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.twelvedata import TwelveDataProvider
 from app.services.indicators import compute_indicators
-from app.services.validation import validate_daily_bars
+from app.services.ingestion import MARKETS, ingest_symbol
+from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
+from app.services.validation import last_completed_session, validate_daily_bars
 
 logging.basicConfig(level=get_settings().log_level)
+log = logging.getLogger(__name__)
+
+DISCLAIMER = "Historical market data and indicators for research only. Not investment advice."
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    try:
+        init_db()
+    except Exception as exc:  # keep the API up so /health can report the database problem
+        log.error("database init failed: %s", type(exc).__name__)
+    yield
+
 
 app = FastAPI(
     title="MarketMind AI",
-    version="0.1.0",
-    description="Phase 1: validated US daily price history with basic indicators.",
+    version="0.2.0",
+    description="Phase 2: stored US daily history, indicators and a stock scanner.",
+    lifespan=lifespan,
 )
 
-DISCLAIMER = "Historical market data for research only. Not investment advice."
+SignalName = StrEnum("SignalName", list(SIGNALS))
+SortField = StrEnum("SortField", SORTABLE)
 
 
-def get_provider() -> MarketDataProvider:
+def get_provider() -> MarketDataProvider | None:
+    """None when no API key is configured: stored data can still be served."""
     try:
         return TwelveDataProvider(get_settings().twelvedata_api_key)
-    except ProviderError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    except ProviderError:
+        return None
 
 
 @app.get("/health")
@@ -37,37 +60,96 @@ def health() -> dict:
 @app.get("/api/v1/stocks/{symbol}/daily")
 def daily_history(
     symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$", description="US ticker, e.g. AAPL")],
-    provider: Annotated[MarketDataProvider, Depends(get_provider)],
+    session: Annotated[Session, Depends(get_session)],
+    provider: Annotated[MarketDataProvider | None, Depends(get_provider)],
     start_date: date | None = None,
     end_date: date | None = None,
     outputsize: Annotated[int, Query(ge=1, le=5000)] = 300,
 ) -> dict:
-    """Daily OHLCV for one US stock, validated against the NYSE calendar, with indicators per bar."""
+    """Stored daily bars with indicators. Fetches from the provider first if the stored data is missing or stale."""
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
+    symbol, market, now = symbol.upper(), "US", datetime.now(timezone.utc)
 
-    try:
-        raw = provider.daily_history(symbol.upper(), start_date, end_date, outputsize)
-    except ProviderError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    def stored_latest() -> date | None:
+        return session.scalar(
+            select(PriceBar.session_date).join(Instrument)
+            .where(Instrument.symbol == symbol, Instrument.market == market)
+            .order_by(PriceBar.session_date.desc()).limit(1)
+        )
 
-    bars, report = validate_daily_bars(raw.rows, calendar_code="XNYS", end=end_date)
-    rows = compute_indicators(bars)
+    latest, refresh_error = stored_latest(), None
+    if latest is None or latest < last_completed_session(MARKETS[market], now):
+        if provider is None:
+            refresh_error = "TWELVEDATA_API_KEY is not configured"
+        else:
+            try:
+                ingest_symbol(session, provider, symbol, market, now)
+            except ProviderError as exc:
+                refresh_error = str(exc)
+                if latest is None:
+                    raise HTTPException(status_code=exc.status_code, detail=str(exc))
+        latest = stored_latest()
+    if latest is None:
+        raise HTTPException(status_code=503, detail=refresh_error)
 
+    inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
+    query = select(PriceBar).where(PriceBar.instrument_id == inst.id).order_by(PriceBar.session_date)
+    if end_date:
+        query = query.where(PriceBar.session_date <= end_date)
+    stored = session.scalars(query).all()
+
+    # Re-validate stored rows: catches gaps and staleness in what we actually hold.
+    rows = [{"date": b.session_date, "open": b.open, "high": b.high, "low": b.low,
+             "close": b.close, "volume": b.volume} for b in stored]
+    bars, report = validate_daily_bars(rows, inst.calendar_code, end=end_date, now=now)
+    # indicators use the full stored history, then we slice, so the first returned bars aren't missing warm-up
+    records = [r for r in compute_indicators(bars) if not start_date or r["date"] >= start_date][-outputsize:]
+
+    last_run = session.scalar(
+        select(IngestionRun).where(IngestionRun.symbol == symbol, IngestionRun.market == market)
+        .order_by(IngestionRun.id.desc()).limit(1)
+    )
     return {
         "meta": {
-            "symbol": raw.symbol,
-            "exchange": raw.exchange,
-            "mic_code": raw.mic_code,
-            "currency": raw.currency,
-            "exchange_timezone": raw.exchange_timezone,
-            "source": raw.source,
+            "symbol": symbol,
+            "exchange": inst.exchange,
+            "mic_code": inst.mic_code,
+            "currency": inst.currency,
+            "exchange_timezone": inst.exchange_timezone,
+            "source": stored[-1].source if stored else None,
             "data_type": "end_of_day",
-            "price_adjustment": raw.adjustment,
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "price_adjustment": stored[-1].adjustment if stored else None,
+            "served_at": now.isoformat(),
+            "last_ingestion": last_run and {
+                "finished_at": last_run.finished_at.isoformat(), "status": last_run.status,
+                "mode": last_run.mode, "rows_rejected": last_run.rows_rejected, "error": last_run.error,
+            },
+            "refresh_error": refresh_error,
             "disclaimer": DISCLAIMER,
         },
         "validation": report.model_dump(mode="json"),
-        "latest": rows[-1] if rows else None,
-        "bars": rows,
+        "latest": records[-1] if records else None,
+        "bars": records,
     }
+
+
+@app.get("/api/v1/scanner")
+def scanner(
+    session: Annotated[Session, Depends(get_session)],
+    filters: Annotated[Filters, Depends()],
+    signal: SignalName | None = None,
+    sort: SortField | None = None,
+    order: Literal["asc", "desc"] | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    include_stale: bool = False,
+) -> dict:
+    """Scan stored US stocks. Uses only data already ingested; run `python -m app.ingest` to update it."""
+    result = scan(
+        session, datetime.now(timezone.utc), "US",
+        signal=signal.value if signal else None, filters=filters,
+        sort=sort.value if sort else None,
+        ascending=None if order is None else order == "asc",
+        limit=limit, include_stale=include_stale,
+    )
+    return result | {"data_type": "end_of_day", "disclaimer": DISCLAIMER}

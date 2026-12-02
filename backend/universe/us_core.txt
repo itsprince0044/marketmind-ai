@@ -1,0 +1,27 @@
+# Starter US universe: large, liquid stocks across sectors plus two index ETFs.
+# ~25 symbols x 8s delay = ~3.5 minutes on the Twelve Data free tier.
+SPY
+QQQ
+AAPL
+MSFT
+NVDA
+AMZN
+GOOGL
+META
+TSLA
+AVGO
+JPM
+V
+MA
+UNH
+JNJ
+LLY
+XOM
+CVX
+WMT
+COST
+PG
+HD
+KO
+BA
+CAT

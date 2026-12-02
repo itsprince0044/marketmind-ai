@@ -44,6 +44,16 @@ def get_calendar(code: str) -> xcals.ExchangeCalendar:
     return xcals.get_calendar(code, start="2000-01-03")
 
 
+def last_completed_session(calendar_code: str, now: datetime, end: date | None = None) -> date | None:
+    """Latest session that has already closed at `now`, no later than `end`."""
+    cal = get_calendar(calendar_code)
+    cutoff = pd.Timestamp(min(end, now.date()) if end else now.date())
+    for session in reversed(cal.sessions_in_range(cutoff - pd.Timedelta(days=10), cutoff)):
+        if cal.session_close(session) <= now:
+            return session.date()
+    return None
+
+
 def validate_daily_bars(
     rows: list[dict],
     calendar_code: str = "XNYS",
@@ -77,13 +87,7 @@ def validate_daily_bars(
     if bars and cal.session_close(pd.Timestamp(bars[-1].date)) > now:
         dropped = bars.pop().date
 
-    # Last session that has closed, no later than the requested end date.
-    cutoff = pd.Timestamp(min(end, now.date()) if end else now.date())
-    last_completed = None
-    for session in reversed(cal.sessions_in_range(cutoff - pd.Timedelta(days=10), cutoff)):
-        if cal.session_close(session) <= now:
-            last_completed = session.date()
-            break
+    last_completed = last_completed_session(calendar_code, now, end)
 
     missing: list[date] = []
     if bars:

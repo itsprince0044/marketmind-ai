@@ -1,16 +1,19 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 1 (US daily data backend).**
+AI-assisted stock market intelligence platform. **Current status: Phase 2 (stored US data + stock scanner).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Phase 1: what works
+## What works
 
-- Fetches US daily OHLCV from Twelve Data (split-adjusted) through a swappable provider adapter.
-- Validates every bar: positive prices, consistent OHLC, non-negative volume, real NYSE session,
-  no duplicates. Reports missing sessions, drops today's unfinished bar, flags stale data.
-- Indicators per bar: change, % change, SMA 20/50, RSI 14, 20-day average volume,
-  relative volume, 52-week high/low.
-- FastAPI endpoints with source, data type (`end_of_day`) and fetch timestamp on every response.
+- **Ingestion** (`python -m app.ingest`): fetches US daily OHLCV from Twelve Data (split-adjusted),
+  validates every bar against the NYSE calendar, stores it in PostgreSQL and writes an audit
+  record per fetch (`ingestion_runs`). Re-runs are incremental. If previously stored closes change
+  (e.g. after a stock split), the symbol's full history is re-fetched so price bases are never mixed.
+- **Validation**: positive prices, consistent OHLC, non-negative volume, real trading session,
+  no duplicates; missing sessions, today's unfinished bar and stale data are reported.
+- **Indicators**: change/%, 20-day return, SMA 20/50/200, RSI 14, MACD (12,26,9) + crossovers,
+  SMA 20/50 and 50/200 crossovers, relative volume, 20-day volatility, move z-score, 52-week range.
+- **Scanner** with 18 signals, numeric filters, sorting; stale symbols are excluded by default and listed.
 
 ## Setup
 
@@ -22,19 +25,37 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then put your Twelve Data key in .env
 createdb marketmind
+createdb marketmind_test    # used by the tests
 ```
 
-## Run
+## Load data
+
+```bash
+python -m app.ingest AAPL MSFT
+python -m app.ingest --universe universe/us_core.txt   # 25 symbols, ~3.5 min on the free tier
+```
+
+Run it once a day after the US close (16:00 New York) to keep data current.
+
+## Run the API
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
 - `GET /health` — API and database status
-- `GET /api/v1/stocks/{symbol}/daily?start_date=&end_date=&outputsize=300` — validated bars + indicators
+- `GET /api/v1/stocks/{symbol}/daily?start_date=&end_date=&outputsize=300` — stored bars + indicators.
+  If the symbol isn't stored or is stale, it is fetched from the provider first. If that fails,
+  stored data is still served with `refresh_error` set and `is_stale: true`.
+- `GET /api/v1/scanner?signal=unusual_volume&min_price=5&limit=20` — scan stored stocks.
+  Signals: `gainers losers most_active unusual_volume near_52w_high near_52w_low rsi_overbought
+  rsi_oversold macd_bullish_cross macd_bearish_cross sma_20_50_bullish_cross sma_20_50_bearish_cross
+  golden_cross death_cross bullish_momentum bearish_momentum high_volatility unusual_move`.
+  Filters: `min_price max_price min_volume min_avg_volume min_relative_volume min_rsi max_rsi
+  min_change_pct max_change_pct`; plus `sort`, `order=asc|desc`, `limit`, `include_stale`.
 - Interactive docs: http://127.0.0.1:8000/docs
 
-With `TWELVEDATA_API_KEY=demo` only AAPL works; other symbols return 502.
+With `TWELVEDATA_API_KEY=demo` only AAPL works.
 
 ## Test
 
@@ -42,21 +63,6 @@ With `TWELVEDATA_API_KEY=demo` only AAPL works; other symbols return 502.
 cd backend && pytest
 ```
 
-Tests use synthetic data and mocked HTTP; they never call the real API.
-
-## Response shape
-
-```json
-{
-  "meta": {"symbol": "AAPL", "source": "twelvedata", "data_type": "end_of_day",
-           "price_adjustment": "splits", "exchange_timezone": "America/New_York", "fetched_at": "..."},
-  "validation": {"rows_received": 300, "rows_accepted": 300, "rejected": [], "missing_sessions": [],
-                 "dropped_in_progress_session": null, "last_completed_session": "...", "is_stale": false},
-  "latest": {"date": "...", "close": 0, "change_pct": 0, "sma_20": 0, "rsi_14": 0, "relative_volume": 0},
-  "bars": ["... one object per session, oldest first ..."]
-}
-```
-
-Indicator fields are `null` when there is not enough history (e.g. `high_52w` needs 252 sessions).
+Tests use synthetic data, a fake provider and the `marketmind_test` database. They never call the real API.
 
 Not investment advice.

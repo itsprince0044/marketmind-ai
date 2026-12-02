@@ -1,6 +1,13 @@
 # MarketMind AI — Architecture & Plan
 
-Status: Phase 1 (Foundation). Everything below Phase 1 is a plan, not built code.
+Status: Phase 2 done (storage, ingestion, scanner). Later phases below are plans, not built code.
+
+Phase 2 deviations from the plan, on purpose:
+- Plain PostgreSQL, no TimescaleDB (not installed; daily bars for hundreds of symbols don't need it).
+- No Redis yet: stored bars are the cache. Add Redis when request volume needs it.
+- Tables are created with `create_all`; switch to Alembic before the first change to an existing table.
+- Built tables: `instruments`, `daily_bars`, `ingestion_runs`. `sector`/`market_cap` columns exist
+  but stay empty until a fundamentals source is added, so the scanner has no sector/market-cap filters yet.
 
 ## 1. Requirements in one paragraph
 

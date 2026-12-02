@@ -1,13 +1,27 @@
+from collections.abc import Iterator
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.models import Base
 
 
 @lru_cache
 def get_engine() -> Engine:
     return create_engine(get_settings().database_url, pool_pre_ping=True)
+
+
+def init_db() -> None:
+    # shortcut: create_all only adds missing tables, never alters existing ones;
+    # switch to Alembic migrations before the first change to an existing table.
+    Base.metadata.create_all(get_engine())
+
+
+def get_session() -> Iterator[Session]:
+    with Session(get_engine()) as session:
+        yield session
 
 
 def check_database() -> str:

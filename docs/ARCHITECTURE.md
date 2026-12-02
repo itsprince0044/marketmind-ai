@@ -1,6 +1,24 @@
 # MarketMind AI — Architecture & Plan
 
-Status: Phase 5 done (forecasting + accuracy tracker). Later phases below are plans, not built code.
+Status: Phase 6 done (Claude research assistant + MCP server). Phase 7 below is a plan, not built code.
+
+Phase 6 notes:
+- One tool set, two consumers: `app/research/tools.py` holds six read-only tools that wrap the
+  existing API functions; `app/mcp_server.py` registers them on an MCP server (stdio), and the
+  assistant (`app/research/assistant.py`) calls that same server in-process for its tool schemas and
+  results. Adding a tool once makes it available to both.
+- Tools serve stored data only (`refresh=False`, no provider objects), so a model can never trigger
+  Twelve Data or SEC calls or write to the database. Every result carries `retrieved_at`.
+- Assistant: Messages API with a manual tool loop (not Managed Agents: it is a short, request-scoped
+  Q&A over a local database, and the loop is 40 lines). `claude-opus-5-5`, effort `medium`, up to 8
+  rounds, server-side refusal fallback on, system prompt + tools cached. The response returns the
+  tool trace, so the UI shows the evidence the model actually received instead of trusting its citations.
+- The web page posts through a server action, never a GET URL, so reloads and prefetches can't re-ask
+  (and re-bill) a question.
+- Not done: multi-turn chat (each question stands alone), streaming the answer, assistant answer
+  evaluation (an eval set of questions with checked answers would be the next step).
+- Verified: tools and MCP stdio round-trip against the real database; the assistant loop and endpoint
+  with a scripted Claude stand-in. **Not verified: a real Claude API call** (no key in this environment).
 
 Phase 5 notes:
 - Target: next-session close-to-close direction. Features (`app/forecasting/dataset.py`): returns,

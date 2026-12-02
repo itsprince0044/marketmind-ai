@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     twelvedata_api_key: str = ""
     sec_user_agent: str = ""
+    anthropic_api_key: str = ""
     database_url: str = "postgresql+psycopg://localhost/marketmind"
     log_level: str = "INFO"
 

@@ -4,10 +4,10 @@ const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
-export async function api<T>(path: string): Promise<Result<T>> {
+export async function api<T>(path: string, init?: RequestInit): Promise<Result<T>> {
   let res: Response;
   try {
-    res = await fetch(BASE + path);
+    res = await fetch(BASE + path, init);
   } catch {
     return { ok: false, status: 0, error: `Backend unreachable at ${BASE}. Is uvicorn running?` };
   }
@@ -217,3 +217,17 @@ export type StockForecast = {
   disclaimer: string;
 };
 export type Performance = { window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; disclaimer: string };
+
+export type ToolCall = { name: string; input: Record<string, unknown>; ok: boolean; retrieved_at?: string | null; error?: string };
+
+export type AssistantAnswer = {
+  question: string;
+  answer: string;
+  note: string | null;
+  stop_reason: string;
+  model: string;
+  tool_calls: ToolCall[];
+  usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number };
+  asked_at: string;
+  disclaimer: string;
+};

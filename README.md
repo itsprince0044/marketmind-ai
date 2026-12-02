@@ -1,6 +1,6 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 5 (next-session forecasts with walk-forward validation and an accuracy tracker).**
+AI-assisted stock market intelligence platform. **Current status: Phase 6 (Claude research assistant and an MCP server over MarketMind's data).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works
@@ -30,6 +30,11 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
   backtest reports out-of-sample accuracy, Brier score, calibration and range coverage, by stock,
   industry and market condition. A model is only called reliable if it beats the base rate by
   more than sampling error. **On AAPL 2010–2026, none does**, which is the expected, honest result.
+- **AI research** (Phase 6): six read-only research tools (market overview, stock search, stock
+  analysis, scanner, SEC events, forecast report) served by an **MCP server** for any MCP client,
+  and used by a **research assistant** page where Claude answers questions from that data only.
+  Answers separate facts, interpretation and model forecasts, and list every tool call with the
+  time the data was read. The tools never call data providers or change the database.
 
 ## Setup
 
@@ -71,6 +76,24 @@ python -m app.forecast predict    # daily after the close, before the next open:
 
 `predict` refuses to run once the target session has opened. Forecasts are never created by the web app.
 
+## AI research (Claude + MCP)
+
+**Research assistant** (web app → Assistant): set `ANTHROPIC_API_KEY` in `backend/.env` and restart
+the API. Each question is a few Claude API calls (model `claude-opus-5-5`, typically 2–4 tool rounds),
+billed to that key. Without a key the page says so; everything else works without it.
+**Status: not yet run against the real Claude API** (tested with a scripted stand-in only); the
+first real run may need prompt or display tweaks.
+
+**MCP server**: lets Claude Code, Claude Desktop or any MCP client query MarketMind directly (no
+Anthropic key needed here; the client brings its own model). Add it to Claude Code from the repo root:
+
+```bash
+claude mcp add marketmind -- sh -c "cd '$PWD/backend' && exec .venv/bin/python -m app.mcp_server"
+```
+
+The `cd` matters: the server imports `app` and reads `backend/.env` from that folder. Other clients
+take the same command (`sh` with those two arguments) in their MCP config. The server reads `DATABASE_URL` from `backend/.env`.
+
 ## Run the API
 
 ```bash
@@ -87,6 +110,7 @@ uvicorn app.main:app --reload
 - `GET /api/v1/news/categories` — event categories
 - `GET /api/v1/stocks/{symbol}/forecast` — latest recorded forecasts, factors and track records (read-only)
 - `GET /api/v1/forecasts/performance?window=30` — accuracy tracker (7/30/90/365 days) plus latest backtests
+- `POST /api/v1/assistant` `{"question": "..."}` — Claude research answer with the list of tool calls (needs `ANTHROPIC_API_KEY`)
 - `GET /api/v1/stocks/{symbol}/daily?start_date=&end_date=&outputsize=300` — stored bars + indicators.
   If the symbol isn't stored or is stale, it is fetched from the provider first
   (`refresh=false` serves stored data only). If that fails,

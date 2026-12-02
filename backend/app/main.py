@@ -5,8 +5,10 @@ from datetime import date, datetime, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
 
+import anthropic
+
 import pandas as pd
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -65,6 +67,12 @@ def get_sec_provider() -> SecEdgarProvider | None:
         return SecEdgarProvider(get_settings().sec_user_agent)
     except ProviderError:
         return None
+
+
+@lru_cache
+def get_claude() -> anthropic.AsyncAnthropic:
+    """Uses ANTHROPIC_API_KEY from .env if set, otherwise the SDK's own lookup (environment, `ant auth login`)."""
+    return anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key or None)
 
 
 @app.get("/health")
@@ -279,3 +287,30 @@ def forecast_performance(
     now = datetime.now(timezone.utc)
     return {"window_days": window, "live": live_performance(session, now, window),
             "backtest": latest_backtests(session), "disclaimer": DISCLAIMER}
+
+
+@app.post("/api/v1/assistant")
+async def research_assistant(
+    question: Annotated[str, Body(embed=True, min_length=3, max_length=2000)],
+    client: Annotated[anthropic.AsyncAnthropic, Depends(get_claude)],
+) -> dict:
+    """Ask Claude a research question; it answers from MarketMind's own tools (stored data only) and the
+    response lists every tool call it made. Each question costs Anthropic API tokens."""
+    from app.research.assistant import ask  # imported here: the research tools import this module
+
+    # shortcut: tools run synchronous DB queries on the event loop; fine for one local user,
+    # move them to a thread pool before serving concurrent users.
+    try:
+        return await ask(client, question)
+    except TypeError as exc:  # the SDK raises TypeError when it finds no credentials at all
+        if "authentication" not in str(exc):
+            raise
+        raise HTTPException(status_code=503, detail="Anthropic API key not configured: set ANTHROPIC_API_KEY in backend/.env")
+    except anthropic.AuthenticationError:
+        raise HTTPException(status_code=503, detail="Anthropic API key missing or invalid: set ANTHROPIC_API_KEY in backend/.env")
+    except anthropic.RateLimitError:
+        raise HTTPException(status_code=503, detail="Anthropic rate limit reached; try again shortly")
+    except anthropic.APIStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"Anthropic API error {exc.status_code}")
+    except anthropic.APIConnectionError:
+        raise HTTPException(status_code=502, detail="Could not reach the Anthropic API")

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { NewsList } from "@/components/NewsList";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Bar, type Daily } from "@/lib/api";
+import { api, type Bar, type Daily, type NewsResponse } from "@/lib/api";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 
 const RANGES = { "3M": 63, "6M": 126, "1Y": 252, "5Y": 1260, Max: 5000 } as const;
@@ -158,11 +159,36 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
             <Row label="Status" value={v.is_stale ? "Stale" : "Current"} />
           </dl>
           <p className="border-t border-line px-3 py-2 text-xs text-muted">
-            Company fundamentals (revenue, EPS, P/E, dividends) and news aren&apos;t connected yet.
+            Company fundamentals (revenue, EPS, P/E, dividends) aren&apos;t connected yet.
           </p>
         </Panel>
       </div>
+
+      <Suspense fallback={<Panel title="Company events (SEC filings)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
+        <StockNews symbol={meta.symbol} />
+      </Suspense>
     </div>
+  );
+}
+
+async function StockNews({ symbol }: { symbol: string }) {
+  const res = await api<NewsResponse>(`/api/v1/stocks/${encodeURIComponent(symbol)}/news?limit=15`);
+  return (
+    <Panel
+      title="Company events (SEC filings)"
+      right={<Link href="/news" className="text-xs text-muted hover:text-ink">All events →</Link>}
+    >
+      {!res.ok ? (
+        <div className="p-3"><Notice>{res.error}</Notice></div>
+      ) : (
+        <>
+          {res.data.refresh_error && (
+            <div className="p-3 pb-0"><Notice kind="warn">Couldn&apos;t check for new filings: {res.data.refresh_error}</Notice></div>
+          )}
+          <NewsList items={res.data.items} showSymbol={false} empty={`No stored SEC filings for ${symbol}.`} />
+        </>
+      )}
+    </Panel>
   );
 }
 

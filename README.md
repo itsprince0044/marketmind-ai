@@ -1,6 +1,6 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 3 (web frontend on top of stored US data + scanner).**
+AI-assisted stock market intelligence platform. **Current status: Phase 4 (company events from SEC filings, with evidence-based assessments).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works
@@ -18,6 +18,12 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
   active/unusual volume), stock pages (candlestick chart with SMA 20/50/200 and volume,
   statistics, indicators, factual technical readings, data-quality panel), scanner with filters
   and sortable columns, symbol search. Every page shows the session date and that data is end-of-day.
+- **Company events** (Phase 4): official SEC EDGAR filings (8-K events such as earnings, M&A,
+  leadership changes and restatements; 10-Q/10-K; Form 4 insider trades; 13D/13G ownership).
+  Each event shows what happened, when it was published vs when it happened, the company, a link
+  to the filing, and a **bullish / bearish / uncertain** label with every reason listed. The label
+  combines the event type, a rough finance word count of the press release, and the stock's
+  measured, market-adjusted price reaction. It is an interpretation, not a prediction.
 
 ## Setup
 
@@ -41,6 +47,14 @@ python -m app.ingest --universe universe/us_core.txt   # 25 symbols, ~3.5 min on
 
 Run it once a day after the US close (16:00 New York) to keep data current.
 
+Company events need `SEC_USER_AGENT="Your Name you@email.com"` in `backend/.env` (an SEC rule):
+
+```bash
+python -m app.ingest --news --universe universe/us_core.txt   # last 365 days of filings
+```
+
+Load **SPY** prices too, so reactions can be compared with the market.
+
 ## Run the API
 
 ```bash
@@ -51,6 +65,10 @@ uvicorn app.main:app --reload
 - `GET /api/v1/market/status` — exchange time, open/closed, next open/close (holiday-aware)
 - `GET /api/v1/stocks?q=AA` — search stored symbols by prefix
 - `GET /api/v1/scanner/signals` — scanner signals and what each means
+- `GET /api/v1/stocks/{symbol}/news?category=&label=&limit=30` — company events; checks the SEC
+  for new filings when the last check is over 6 hours old (`refresh=false` to skip)
+- `GET /api/v1/news?category=&label=&limit=30` — latest stored events across all symbols
+- `GET /api/v1/news/categories` — event categories
 - `GET /api/v1/stocks/{symbol}/daily?start_date=&end_date=&outputsize=300` — stored bars + indicators.
   If the symbol isn't stored or is stale, it is fetched from the provider first
   (`refresh=false` serves stored data only). If that fails,

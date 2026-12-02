@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     twelvedata_api_key: str = ""
+    sec_user_agent: str = ""
     database_url: str = "postgresql+psycopg://localhost/marketmind"
     log_level: str = "INFO"
 

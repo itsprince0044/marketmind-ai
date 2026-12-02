@@ -18,6 +18,15 @@ OVERLAP_SESSIONS = 5  # re-fetch this many stored sessions to detect splits/corr
 MAX_CLOSE_DRIFT = 0.005  # 0.5%: stored vs re-fetched close beyond this means history was adjusted
 
 
+def get_or_create_instrument(session: Session, symbol: str, market: str) -> Instrument:
+    inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
+    if inst is None:
+        inst = Instrument(symbol=symbol, market=market, calendar_code=MARKETS[market])
+        session.add(inst)
+        session.flush()
+    return inst
+
+
 def ingest_symbol(
     session: Session, provider: MarketDataProvider, symbol: str, market: str = "US", now: datetime | None = None
 ) -> IngestionRun:
@@ -28,11 +37,7 @@ def ingest_symbol(
     now = now or datetime.now(timezone.utc)
     symbol = symbol.upper()
     calendar_code = MARKETS[market]
-    inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
-    if inst is None:
-        inst = Instrument(symbol=symbol, market=market, calendar_code=calendar_code)
-        session.add(inst)
-        session.flush()
+    inst = get_or_create_instrument(session, symbol, market)
 
     overlap = session.execute(
         select(PriceBar.session_date, PriceBar.close)
@@ -81,14 +86,14 @@ def ingest_symbol(
         run.status, run.error = "error", str(exc)[:500]
         if not overlap:  # don't keep an instrument row for a symbol we never got data for
             session.delete(inst)
-        _finish(session, run)
+        finish_run(session, run)
         raise
 
-    _finish(session, run)
+    finish_run(session, run)
     return run
 
 
-def _finish(session: Session, run: IngestionRun) -> None:
+def finish_run(session: Session, run: IngestionRun) -> None:
     run.finished_at = datetime.now(timezone.utc)
     session.add(run)
     session.commit()

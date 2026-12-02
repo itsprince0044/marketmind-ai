@@ -121,3 +121,37 @@ export type MarketStatus = {
 };
 
 export type SearchHit = { symbol: string; exchange: string | null; latest_session: string | null };
+
+export type NewsLabel = "bullish" | "bearish" | "uncertain";
+
+export type NewsItem = {
+  id: number;
+  symbol: string;
+  company: string | null;
+  industry: string | null;
+  source: string;
+  source_id: string;
+  url: string;
+  form: string;
+  category: string;
+  category_description: string;
+  title: string;
+  published_at: string; // ISO, New York time
+  event_date: string | null;
+  reaction_session: string;
+  published_timing: string;
+  facts: {
+    reaction: {
+      session: string;
+      change_pct: number;
+      spy_change_pct: number | null;
+      abnormal_pct: number | null;
+      relative_volume: number | null;
+    } | null;
+    insider: { owner: string; role: string; action: string; rule_10b5_1: boolean } | null;
+    tone: { positive: number; negative: number; top_positive: string[]; top_negative: string[] } | null;
+  };
+  assessment: { label: NewsLabel; reasons: string[]; note: string };
+};
+
+export type NewsResponse = { source: string; items: NewsItem[]; refresh_error?: string | null; disclaimer: string };

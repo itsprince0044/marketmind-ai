@@ -2,12 +2,14 @@
 
     python -m app.ingest AAPL MSFT
     python -m app.ingest --universe universe/us_core.txt
+    python -m app.ingest --news AAPL        # SEC filings instead of prices
 """
 
 import argparse
 import logging
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -15,8 +17,10 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.providers.base import ProviderError
+from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.twelvedata import TwelveDataProvider
 from app.services.ingestion import ingest_symbol
+from app.services.news import ingest_news
 
 
 def main() -> int:
@@ -24,6 +28,7 @@ def main() -> int:
     parser.add_argument("symbols", nargs="*")
     parser.add_argument("--universe", type=Path, help="text file, one symbol per line, # for comments")
     parser.add_argument("--delay", type=float, default=8.0, help="seconds between requests (free tier: 8/min)")
+    parser.add_argument("--news", action="store_true", help="ingest SEC EDGAR filings (last 365 days) instead of prices")
     args = parser.parse_args()
     logging.basicConfig(level=get_settings().log_level, format="%(levelname)s %(message)s")
 
@@ -35,7 +40,11 @@ def main() -> int:
         parser.error("give symbols or --universe")
 
     try:
-        provider = TwelveDataProvider(get_settings().twelvedata_api_key)
+        if args.news:
+            provider = SecEdgarProvider(get_settings().sec_user_agent)
+            args.delay = 0  # the SEC provider throttles itself
+        else:
+            provider = TwelveDataProvider(get_settings().twelvedata_api_key)
     except ProviderError as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -47,7 +56,10 @@ def main() -> int:
             if i:
                 time.sleep(args.delay)
             try:
-                ingest_symbol(session, provider, symbol)
+                if args.news:
+                    ingest_news(session, provider, symbol, datetime.now(timezone.utc))
+                else:
+                    ingest_symbol(session, provider, symbol)
             except ProviderError as exc:
                 failed.append(f"{symbol}: {exc}")
     print(f"done: {len(symbols) - len(failed)} ok, {len(failed)} failed")

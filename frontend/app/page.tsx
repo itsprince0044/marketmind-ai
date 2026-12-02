@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { NewsList } from "@/components/NewsList";
 import { COLUMNS, Notice, Panel, ScanTable, Sparkline } from "@/components/ui";
-import { api, type Daily, type MarketStatus, type Scan } from "@/lib/api";
+import { api, type Daily, type MarketStatus, type NewsResponse, type Scan } from "@/lib/api";
 import { exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
 
 const BENCHMARKS = [
@@ -36,7 +37,23 @@ export default function Dashboard() {
           </Suspense>
         ))}
       </div>
+      <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
+        <LatestEvents />
+      </Suspense>
     </div>
+  );
+}
+
+async function LatestEvents() {
+  const res = await api<NewsResponse>("/api/v1/news?limit=6");
+  return (
+    <Panel title="Latest company events (SEC filings)" right={<Link href="/news" className="text-xs text-muted hover:text-ink">All events →</Link>}>
+      {!res.ok ? (
+        <div className="p-3"><Notice>{res.error}</Notice></div>
+      ) : (
+        <NewsList items={res.data.items} empty={<>No stored events. Run <code>python -m app.ingest --news AAPL</code> in <code>backend/</code> (needs SEC_USER_AGENT).</>} />
+      )}
+    </Panel>
   );
 }
 

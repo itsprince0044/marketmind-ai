@@ -23,6 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <nav className="flex gap-4 text-muted">
               <Link href="/" className="hover:text-ink">Dashboard</Link>
               <Link href="/scanner" className="hover:text-ink">Scanner</Link>
+              <Link href="/news" className="hover:text-ink">News</Link>
             </nav>
             <form action="/search" className="ml-auto w-full sm:w-64">
               <label htmlFor="q" className="sr-only">Search symbol</label>

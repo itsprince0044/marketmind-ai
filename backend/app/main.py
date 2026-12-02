@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from datetime import date, datetime, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -13,9 +14,11 @@ from app.config import get_settings
 from app.db import check_database, get_session, init_db
 from app.models import IngestionRun, Instrument, PriceBar
 from app.providers.base import MarketDataProvider, ProviderError
+from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.twelvedata import TwelveDataProvider
 from app.services.indicators import compute_indicators
 from app.services.ingestion import MARKETS, ingest_symbol
+from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
 from app.services.validation import get_calendar, last_completed_session, validate_daily_bars
 
@@ -43,12 +46,22 @@ app = FastAPI(
 
 SignalName = StrEnum("SignalName", list(SIGNALS))
 SortField = StrEnum("SortField", SORTABLE)
+NewsCategory = StrEnum("NewsCategory", list(CATEGORIES))
+NewsLabel = Literal["bullish", "bearish", "uncertain"]
 
 
 def get_provider() -> MarketDataProvider | None:
     """None when no API key is configured: stored data can still be served."""
     try:
         return TwelveDataProvider(get_settings().twelvedata_api_key)
+    except ProviderError:
+        return None
+
+
+@lru_cache  # one shared client: keeps the SEC ticker list cached and the rate limit global
+def get_sec_provider() -> SecEdgarProvider | None:
+    try:
+        return SecEdgarProvider(get_settings().sec_user_agent)
     except ProviderError:
         return None
 
@@ -199,3 +212,46 @@ def scanner(
 def scanner_signals() -> dict[str, str]:
     """Available scanner signals and what each one means."""
     return {name: sig.description for name, sig in SIGNALS.items()}
+
+
+@app.get("/api/v1/news/categories")
+def news_categories() -> dict[str, str]:
+    """Event categories and what each one covers."""
+    return {name: desc for name, (desc, _) in CATEGORIES.items()}
+
+
+@app.get("/api/v1/news")
+def news_feed(
+    session: Annotated[Session, Depends(get_session)],
+    category: NewsCategory | None = None,
+    label: NewsLabel | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 30,
+) -> dict:
+    """Latest stored company events across all symbols, newest first. Never calls the SEC."""
+    items = list_news(session, datetime.now(timezone.utc), category=category and category.value, label=label, limit=limit)
+    return {"source": "SEC EDGAR", "items": items, "disclaimer": DISCLAIMER}
+
+
+@app.get("/api/v1/stocks/{symbol}/news")
+def stock_news(
+    symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+    session: Annotated[Session, Depends(get_session)],
+    sec: Annotated[SecEdgarProvider | None, Depends(get_sec_provider)],
+    category: NewsCategory | None = None,
+    label: NewsLabel | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 30,
+    refresh: bool = True,
+) -> dict:
+    """Company events for one symbol. Fetches new SEC filings first if the last check is over 6 hours old."""
+    symbol, now, refresh_error = symbol.upper(), datetime.now(timezone.utc), None
+    if refresh and needs_refresh(session, symbol, now):
+        if sec is None:
+            refresh_error = "SEC_USER_AGENT is not configured"
+        else:
+            try:
+                ingest_news(session, sec, symbol, now, max_new=40)  # small first fetch keeps the page fast
+            except ProviderError as exc:
+                refresh_error = str(exc)
+    items = list_news(session, now, symbol=symbol, category=category and category.value, label=label, limit=limit)
+    return {"symbol": symbol, "source": "SEC EDGAR", "items": items, "refresh_error": refresh_error,
+            "disclaimer": DISCLAIMER}

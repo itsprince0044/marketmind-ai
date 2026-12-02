@@ -60,3 +60,37 @@ class IngestionRun(Base):
     rows_rejected: Mapped[int] = mapped_column(default=0)
     report: Mapped[dict | None] = mapped_column(JSON)  # validation report
     error: Mapped[str | None] = mapped_column(String(500))
+
+
+class CompanyProfile(Base):
+    """Company identity from SEC EDGAR. Separate table so `instruments` stays unchanged (no migration)."""
+
+    __tablename__ = "company_profiles"
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="CASCADE"), primary_key=True)
+    cik: Mapped[str] = mapped_column(String(10), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    sic: Mapped[str | None] = mapped_column(String(10))
+    sic_description: Mapped[str | None] = mapped_column(String(200))  # industry, e.g. "Electronic Computers"
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class NewsItem(Base):
+    """One company event (an SEC filing now; media news later). Stores facts only:
+    the bullish/bearish assessment is computed when read, because it uses the later price reaction."""
+
+    __tablename__ = "news_items"
+    __table_args__ = (UniqueConstraint("source", "source_id"),)  # dedup: one row per filing
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(30))  # sec_edgar
+    source_id: Mapped[str] = mapped_column(String(40))  # accession number
+    form: Mapped[str] = mapped_column(String(20))
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str] = mapped_column(String(500))
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)  # when it became public
+    event_date: Mapped[date | None] = mapped_column(Date)  # when the event happened (report / transaction date)
+    details: Mapped[dict] = mapped_column(JSON)  # items, insider trades, text tone, enrichment errors
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

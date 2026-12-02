@@ -1,6 +1,23 @@
 # MarketMind AI — Architecture & Plan
 
-Status: Phase 3 done (web frontend). Later phases below are plans, not built code.
+Status: Phase 4 done (news intelligence from SEC filings). Later phases below are plans, not built code.
+
+Phase 4 notes:
+- Source: SEC EDGAR only (official, free, public domain). No media headlines or macro news yet
+  (rates, inflation, central banks, geopolitics); a news API such as Finnhub can be added as a
+  second adapter.
+- Stored: facts only (`news_items`, `company_profiles`). The bullish/bearish/uncertain label is
+  computed when read because it uses the price reaction after publication. **It must never be a
+  forecasting feature in Phase 5**: only information known at `published_at` (category, filing
+  tone, insider trade details) may be used, or it is look-ahead bias.
+- Rules: event types with a usual reading (bankruptcy, restatement, delisting, impairment = bearish;
+  insider open-market buy = bullish) keep it unless the market moved clearly the other way (then
+  uncertain). Other events follow a market-adjusted move of at least 2 percentage points, unless the
+  filing's word-count tone disagrees. Word counts alone never decide a label.
+- Assumption to verify on the first live run: EDGAR's `acceptanceDateTime` ends in "Z" but is
+  treated as US Eastern time (see `parse_acceptance`).
+
+Phase 3 status: done (web frontend).
 
 Phase 3 notes:
 - Next.js 16 App Router with Cache Components: pages are server components that fetch from the API

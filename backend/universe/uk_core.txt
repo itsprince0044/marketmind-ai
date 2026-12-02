@@ -1,0 +1,12 @@
+# UK core universe (LSE tickers). Index proxy first.
+ISF   # iShares Core FTSE 100 ETF
+AZN
+SHEL
+HSBA
+ULVR
+BP
+GSK
+RIO
+LSEG
+BARC
+VOD

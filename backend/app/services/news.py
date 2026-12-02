@@ -19,7 +19,8 @@ from app.models import CompanyProfile, IngestionRun, Instrument, NewsItem, Price
 from app.providers.base import ProviderError
 from app.providers.sec_edgar import EASTERN, SecEdgarProvider, parse_acceptance, parse_date
 from app.services.indicators import add_indicators
-from app.services.ingestion import MARKETS, finish_run, get_or_create_instrument
+from app.markets import MARKETS
+from app.services.ingestion import finish_run, get_or_create_instrument
 from app.services.validation import get_calendar
 
 log = logging.getLogger(__name__)
@@ -312,7 +313,7 @@ def list_news(session: Session, now: datetime, symbol: str | None = None, catego
 
     out = []
     for item, sym, cal_code, company, industry in rows:
-        session_day, timing = reaction_session(item.published_at, cal_code or MARKETS[market])
+        session_day, timing = reaction_session(item.published_at, cal_code or MARKETS[market].calendar)
         frame, reaction = frames.get(item.instrument_id), None
         if frame is not None and session_day in frame.index and pd.notna(frame.at[session_day, "change_pct"]):
             bar = frame.loc[session_day]

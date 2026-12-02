@@ -30,5 +30,5 @@ class MarketDataProvider(Protocol):
     name: str
 
     def daily_history(
-        self, symbol: str, start: date | None, end: date | None, outputsize: int
+        self, symbol: str, start: date | None, end: date | None, outputsize: int, market_params: dict | None = None
     ) -> RawHistory: ...

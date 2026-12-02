@@ -1,6 +1,27 @@
 # MarketMind AI — Architecture & Plan
 
-Status: Phase 6 done (Claude research assistant + MCP server). Phase 7 below is a plan, not built code.
+Status: all seven roadmap phases built. Phase 7 (international) is a framework: verified on synthetic data,
+not on real non-US prices (they need a paid Twelve Data plan).
+
+Phase 7 notes:
+- `app/markets.py` is the single registry: calendar, how Twelve Data selects the listing (`country` for
+  the US, `mic_code` elsewhere), index ETF proxy (SPY, ISF, NIFTYBEES, FMETF) and the plan needed.
+  Endpoints, CLIs, scanner, forecasts and MCP tools take a `market` code; `US` stays the default so
+  nothing existing changed. Instruments were already unique per (symbol, market).
+- Coverage, checked against Twelve Data's exchange list and exchange_calendars 4.13.4:
+  US free; UK (XLON) and India (XNSE data, XBOM calendar) need Grow ($29/month); Philippines (XPHS)
+  needs Ultra; Vietnam and Nepal have neither a calendar nor provider coverage, so they are listed
+  as unsupported rather than built on guessed holidays.
+- Calendar end: exchange_calendars only knows holidays an exchange has published (XBOM ends
+  2026-12-31). Past that, `CalendarCoverageError` is raised; validation rejects bars it can't place,
+  marks data stale and returns `calendar_warning`; the scanner and market status report it; forecasts refuse.
+- India assumption: NSE trading days = BSE trading days (no NSE calendar exists in the library).
+- Currency: prices are stored in the listing's own currency as reported (GBp for most LSE shares); no
+  FX conversion, so cross-market comparisons of price levels are not meaningful (percentages are).
+- SEC filings stay US-only: a non-US page never shows a same-named US ticker's filings.
+- Each market's forecasts train and are evaluated only on that market's stocks.
+
+Phase 6 status: done (Claude research assistant + MCP server).
 
 Phase 6 notes:
 - One tool set, two consumers: `app/research/tools.py` holds six read-only tools that wrap the

@@ -25,12 +25,12 @@ class TwelveDataProvider:
         )
 
     def daily_history(
-        self, symbol: str, start: date | None, end: date | None, outputsize: int
+        self, symbol: str, start: date | None, end: date | None, outputsize: int, market_params: dict | None = None
     ) -> RawHistory:
         params = {
             "symbol": symbol,
             "interval": "1day",
-            "country": "United States",  # Phase 1 is US-only
+            **(market_params or {"country": "United States"}),  # selects the listing: country or mic_code
             "adjust": "splits",
             "order": "asc",
             "outputsize": outputsize,
@@ -53,7 +53,7 @@ class TwelveDataProvider:
             message = data.get("message", "unknown provider error")
             log.warning("twelvedata error %s for %s: %s", code, symbol, message)
             if code in (400, 404):
-                raise ProviderError(f"No US daily data for symbol '{symbol}'", status_code=404)
+                raise ProviderError(f"No daily data for symbol '{symbol}' on this market", status_code=404)
             if code == 429:
                 raise ProviderError("Provider rate limit reached, retry in a minute", status_code=503)
             if code in (401, 403):

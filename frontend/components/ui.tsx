@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ScanRow } from "@/lib/api";
 import { compact, num, pct, tone } from "@/lib/format";
+import { withMarket, type MarketCode } from "@/lib/market";
 
 export function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -56,7 +57,9 @@ export function ScanTable({
   columns,
   sortHref,
   activeSort,
+  market = "US",
 }: {
+  market?: MarketCode;
   rows: ScanRow[];
   columns: Column[];
   sortHref?: (key: string) => string;
@@ -87,7 +90,7 @@ export function ScanTable({
           {rows.map((r) => (
             <tr key={r.symbol} className="border-b border-line/60 last:border-0 hover:bg-raised">
               <td className="px-3 py-1.5">
-                <Link href={`/stock/${r.symbol}`} className="font-medium hover:text-accent">{r.symbol}</Link>
+                <Link href={withMarket(`/stock/${r.symbol}`, market)} className="font-medium hover:text-accent">{r.symbol}</Link>
                 {r.is_stale && <span className="ml-2 text-xs text-accent" title={`Last bar ${r.date}`}>stale</span>}
               </td>
               {columns.map((c) => (

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
+import { Suspense } from "react";
+import { MainNav, MarketSwitcher } from "@/components/MarketSwitcher";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -20,13 +22,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/" className="font-semibold tracking-tight">
               Market<span className="text-accent">Mind</span>
             </Link>
-            <nav className="flex gap-4 text-muted">
-              <Link href="/" className="hover:text-ink">Dashboard</Link>
-              <Link href="/scanner" className="hover:text-ink">Scanner</Link>
-              <Link href="/news" className="hover:text-ink">News</Link>
-              <Link href="/accuracy" className="hover:text-ink">Forecasts</Link>
-              <Link href="/assistant" className="hover:text-ink">Assistant</Link>
-            </nav>
+            <Suspense fallback={<nav className="h-5 w-72" />}>
+              <MainNav />
+              <MarketSwitcher />
+            </Suspense>
             <form action="/search" className="ml-auto w-full sm:w-64">
               <label htmlFor="q" className="sr-only">Search symbol</label>
               <input
@@ -43,7 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
         <footer className="border-t border-line px-4 py-4 text-center text-xs text-muted">
-          End-of-day US market data. For research only, not investment advice. Charts by TradingView Lightweight Charts.
+          End-of-day market data (US, UK, India, Philippines). For research only, not investment advice. Charts by TradingView Lightweight Charts.
         </footer>
       </body>
     </html>

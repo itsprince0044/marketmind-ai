@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Evaluation, type Performance } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
+import { MARKETS, marketOf, marketQuery, withMarket } from "@/lib/market";
 
 export const metadata: Metadata = { title: "Forecast accuracy" };
 
@@ -28,20 +29,22 @@ export default function AccuracyPage({ searchParams }: PageProps<"/accuracy">) {
 }
 
 async function Tracker({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const raw = Number((await searchParams).window);
+  const sp = await searchParams;
+  const market = marketOf(sp);
+  const raw = Number(sp.window);
   const window = WINDOWS.includes(raw) ? raw : 30;
-  const res = await api<Performance>(`/api/v1/forecasts/performance?window=${window}`);
+  const res = await api<Performance>(`/api/v1/forecasts/performance?window=${window}${marketQuery(market)}`);
   if (!res.ok) return <Notice>{res.error}</Notice>;
   const { live, backtest } = res.data;
 
   return (
     <div className="space-y-4">
       <Panel
-        title="Live forecasts"
+        title={`Live forecasts · ${MARKETS[market]}`}
         right={
           <nav className="flex gap-1" aria-label="Window">
             {WINDOWS.map((w) => (
-              <Link key={w} href={`/accuracy?window=${w}`} aria-current={w === window ? "page" : undefined}
+              <Link key={w} href={withMarket(`/accuracy?window=${w}`, market)} aria-current={w === window ? "page" : undefined}
                 className={`rounded px-2 py-0.5 text-xs ${w === window ? "bg-raised text-ink" : "text-muted hover:text-ink"}`}>
                 {w}d
               </Link>
@@ -61,7 +64,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
 
       <Panel title="Walk-forward backtest (out-of-sample)">
         {Object.keys(backtest).length === 0 ? (
-          <p className="px-3 py-4 text-muted">No backtest yet. Run <code>python -m app.forecast backtest</code>.</p>
+          <p className="px-3 py-4 text-muted">No backtest yet. Run <code>python -m app.forecast backtest{market !== "US" && ` --market ${market}`}</code>.</p>
         ) : (
           <>
             <MetricsTable rows={backtest} />

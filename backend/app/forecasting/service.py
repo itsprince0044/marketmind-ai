@@ -12,8 +12,8 @@ from app.forecasting.dataset import FEATURE_COLUMNS, FEATURES, load_dataset
 from app.forecasting.evaluation import evaluate, price_range, verdict, walk_forward
 from app.forecasting.models import VERSIONS, Forecaster
 from app.models import CompanyProfile, Instrument, ModelRun, Prediction, PredictionOutcome, PriceBar
-from app.services.ingestion import MARKETS
-from app.services.validation import get_calendar, last_completed_session
+from app.markets import MARKETS
+from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
 
 log = logging.getLogger(__name__)
 MIN_TRAIN_SESSIONS, STEP = 504, 21
@@ -45,9 +45,11 @@ def run_backtest(session: Session, market: str = "US") -> dict:
 
 def predict_next(session: Session, now: datetime, market: str = "US") -> list[Prediction]:
     """Forecast the next session for every symbol with current data. Must run after the close and before the open."""
-    cal_code = MARKETS[market]
+    cal_code = MARKETS[market].calendar
     cal = get_calendar(cal_code)
     as_of = last_completed_session(cal_code, now)
+    if as_of is None or pd.Timestamp(as_of) >= cal.last_session:
+        raise CalendarCoverageError(f"The {cal_code} calendar has no session after {as_of} to forecast")
     target = cal.next_session(pd.Timestamp(as_of)).date()
     if now >= cal.session_open(pd.Timestamp(target)):
         raise ValueError(f"Too late: the {target} session has already opened")
@@ -175,7 +177,8 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
         forecasts.sort(key=lambda f: (not f["is_primary"], f["model_version"]))
 
     return {
-        "symbol": symbol, "primary_model": primary, "forecasts": forecasts,
+        "symbol": symbol, "market": market, "primary_model": primary, "forecasts": forecasts,
+        "exchange_timezone": str(get_calendar(MARKETS[market].calendar).tz),
         "backtest": {v: {"overall": b["overall"], "verdict": b["verdict"], "this_symbol": b["by_symbol"].get(symbol),
                          "first_test_date": b["first_test_date"], "last_test_date": b["last_test_date"]}
                      for v, b in backtests.items()},

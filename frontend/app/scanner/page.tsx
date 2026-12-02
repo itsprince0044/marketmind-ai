@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { COLUMNS, Notice, Panel, ScanTable } from "@/components/ui";
 import { api, type Scan } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
+import { MARKETS, marketOf, withMarket } from "@/lib/market";
 
 export const metadata: Metadata = { title: "Scanner" };
 
@@ -14,7 +15,7 @@ const FILTERS = [
   ["min_rsi", "Min RSI"], ["max_rsi", "Max RSI"],
   ["min_change_pct", "Min change %"], ["max_change_pct", "Max change %"],
 ] as const;
-const PASS_THROUGH = ["signal", "sort", "order", "limit", "include_stale", ...FILTERS.map(([k]) => k)];
+const PASS_THROUGH = ["market", "signal", "sort", "order", "limit", "include_stale", ...FILTERS.map(([k]) => k)];
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -37,6 +38,7 @@ async function Scanner({ searchParams }: { searchParams: Promise<SP> }) {
     if (typeof v === "string" && v !== "") params.set(k, v);
   }
   if (!params.has("limit")) params.set("limit", "100");
+  const market = marketOf(sp);
 
   const [signals, scan] = await Promise.all([
     api<Record<string, string>>("/api/v1/scanner/signals"),
@@ -54,6 +56,8 @@ async function Scanner({ searchParams }: { searchParams: Promise<SP> }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
       <form className="space-y-3 rounded-md border border-line bg-panel p-3 self-start">
+        {market !== "US" && <input type="hidden" name="market" value={market} />}
+        <p className="text-xs text-muted">Market: <span className="text-ink">{MARKETS[market]}</span></p>
         <Field label="Signal" htmlFor="signal">
           <select id="signal" name="signal" defaultValue={params.get("signal") ?? ""} className={inputClass}>
             <option value="">Any (no signal)</option>
@@ -73,7 +77,7 @@ async function Scanner({ searchParams }: { searchParams: Promise<SP> }) {
         </label>
         <div className="flex gap-2">
           <button type="submit" className="flex-1 rounded bg-accent px-3 py-1.5 font-medium text-bg hover:bg-accent/90">Scan</button>
-          <a href="/scanner" className="rounded border border-line px-3 py-1.5 text-muted hover:text-ink">Reset</a>
+          <a href={withMarket("/scanner", market)} className="rounded border border-line px-3 py-1.5 text-muted hover:text-ink">Reset</a>
         </div>
       </form>
 
@@ -82,15 +86,17 @@ async function Scanner({ searchParams }: { searchParams: Promise<SP> }) {
           <Notice>{scan.error}</Notice>
         ) : (
           <>
+            {scan.data.calendar_warning && <Notice kind="warn">{scan.data.calendar_warning}</Notice>}
             {scan.data.signal_description && <Notice kind="info">{scan.data.signal_description}</Notice>}
             <Panel
               title={`${scan.data.matches} match${scan.data.matches === 1 ? "" : "es"}`}
-              right={<span className="text-xs text-muted">Session {sessionDate(scan.data.expected_session)} · {scan.data.symbols_scanned} {scan.data.symbols_scanned === 1 ? "stock" : "stocks"} scanned</span>}
+              right={<span className="text-xs text-muted">Session {scan.data.expected_session ? sessionDate(scan.data.expected_session) : "unknown"} · {scan.data.symbols_scanned} {scan.data.symbols_scanned === 1 ? "stock" : "stocks"} scanned</span>}
             >
               <ScanTable
                 rows={scan.data.results}
                 columns={Object.values(COLUMNS)}
                 sortHref={sortHref}
+                market={market}
                 activeSort={sortKey ? { key: sortKey, order: params.get("order") === "asc" ? "asc" : "desc" } : undefined}
               />
             </Panel>

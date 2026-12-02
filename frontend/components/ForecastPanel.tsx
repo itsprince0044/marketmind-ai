@@ -2,10 +2,11 @@ import Link from "next/link";
 import { Notice, Panel } from "@/components/ui";
 import type { Factor, Forecast, StockForecast } from "@/lib/api";
 import { exchangeTime, num, pct, sessionDate } from "@/lib/format";
+import { withMarket, type MarketCode } from "@/lib/market";
 
 const pctOf = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`;
 
-export function ForecastPanel({ data }: { data: StockForecast }) {
+export function ForecastPanel({ data, market = "US" }: { data: StockForecast; market?: MarketCode }) {
   const primary = data.forecasts.find((f) => f.is_primary) ?? data.forecasts[0];
   const bt = data.backtest[data.primary_model];
   const hasFactors = (f: Forecast) => f.positive_factors.length + f.negative_factors.length > 0;
@@ -13,7 +14,7 @@ export function ForecastPanel({ data }: { data: StockForecast }) {
   const anyReliable = Object.values(data.backtest).some((b) => b.verdict.reliable);
 
   return (
-    <Panel title="Next-session outlook" right={<Link href="/accuracy" className="text-xs text-muted hover:text-ink">Accuracy tracker →</Link>}>
+    <Panel title="Next-session outlook" right={<Link href={withMarket("/accuracy", market)} className="text-xs text-muted hover:text-ink">Accuracy tracker →</Link>}>
       <div className="space-y-3 p-3">
         {!anyReliable && (
           <Notice kind="warn">
@@ -26,13 +27,13 @@ export function ForecastPanel({ data }: { data: StockForecast }) {
         {!primary ? (
           <p className="text-muted">
             No forecast recorded for {data.symbol}. Forecasts are made after the close with{" "}
-            <code>python -m app.forecast predict</code>, before the next session opens.
+            <code>python -m app.forecast predict{market !== "US" && ` --market ${market}`}</code>, before the next session opens.
           </p>
         ) : (
           <div className="grid gap-4 md:grid-cols-[1fr_1fr]">
             <div className="space-y-3">
               <div className="text-xs text-muted">
-                For {sessionDate(primary.target_session)} · made {exchangeTime(primary.made_at, "America/New_York")} from
+                For {sessionDate(primary.target_session)} · made {exchangeTime(primary.made_at, data.exchange_timezone)} from
                 data to {sessionDate(primary.as_of_session)} · model {primary.model_version}
               </div>
               <ProbabilityBar pUp={primary.p_up} />

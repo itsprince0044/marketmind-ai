@@ -10,12 +10,12 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.markets import MARKETS
 from app.models import CompanyProfile, Instrument, PriceBar
 from app.services.indicators import add_indicators
 from app.services.validation import get_calendar
 
 WARMUP = 252  # sessions dropped per symbol so every feature (incl. 52-week range) is defined
-MARKET_PROXY = "SPY"
 
 FEATURES = {  # name -> readable label
     "ret_1d": "Last session return (%)",
@@ -31,9 +31,9 @@ FEATURES = {  # name -> readable label
     "change_zscore": "Last move vs typical (σ)",
     "pct_from_52w_high": "Distance from 52-week high (%)",
     "pct_from_52w_low": "Distance from 52-week low (%)",
-    "mkt_ret_1d": "Market (SPY) last session return (%)",
-    "mkt_ret_5d": "Market (SPY) 5-session return (%)",
-    "mkt_dist_sma_50": "Market (SPY) distance from SMA 50 (%)",
+    "mkt_ret_1d": "Market index last session return (%)",
+    "mkt_ret_5d": "Market index 5-session return (%)",
+    "mkt_dist_sma_50": "Market index distance from SMA 50 (%)",
 }
 FEATURE_COLUMNS = list(FEATURES)
 
@@ -87,7 +87,7 @@ def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
     if raw.empty:
         return pd.DataFrame(columns=["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "target_return", "target_up"])
 
-    mkt = raw[raw["symbol"] == MARKET_PROXY]
+    mkt = raw[raw["symbol"] == MARKETS[market].index_proxy]  # SPY for the US, ISF for the UK, ...
     mkt_f = market_features(mkt.reset_index(drop=True)) if len(mkt) > 50 else None
     frames = []
     for symbol, g in raw.groupby("symbol"):

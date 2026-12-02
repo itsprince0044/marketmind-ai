@@ -37,8 +37,9 @@ class FakeProvider:
     def __init__(self, data: dict[str, list[dict]] | None = None, error: ProviderError | None = None):
         self.data, self.error, self.calls = data or {}, error, []
 
-    def daily_history(self, symbol, start, end, outputsize):
+    def daily_history(self, symbol, start, end, outputsize, market_params=None):
         self.calls.append((symbol, start))
+        self.market_params = market_params
         if self.error:
             raise self.error
         if symbol not in self.data:

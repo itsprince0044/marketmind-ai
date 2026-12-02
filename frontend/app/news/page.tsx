@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { MARKETS, marketOf } from "@/lib/market";
 import { NewsList } from "@/components/NewsList";
 import { Notice, Panel } from "@/components/ui";
 import { api, type NewsResponse } from "@/lib/api";
@@ -14,7 +15,7 @@ export default function NewsPage({ searchParams }: PageProps<"/news">) {
       <div>
         <h1 className="text-xl font-semibold">Company events</h1>
         <p className="text-muted">
-          Official SEC filings for stored stocks. Labels are rule-based interpretations backed by the measured price
+          Official SEC filings for stored US stocks (SEC EDGAR covers US-listed companies only). Labels are rule-based interpretations backed by the measured price
           reaction, not predictions.
         </p>
       </div>
@@ -27,6 +28,10 @@ export default function NewsPage({ searchParams }: PageProps<"/news">) {
 
 async function Feed({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
+  const market = marketOf(sp);
+  if (market !== "US") {
+    return <Notice kind="info">No company-events source is connected for {MARKETS[market]} yet. SEC EDGAR covers US-listed companies only.</Notice>;
+  }
   const params = new URLSearchParams({ limit: "60" });
   for (const k of ["category", "label"]) {
     const v = sp[k];

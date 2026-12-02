@@ -7,13 +7,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.markets import MARKETS
 from app.models import IngestionRun, Instrument, PriceBar
 from app.providers.base import MarketDataProvider, ProviderError
 from app.services.validation import validate_daily_bars
 
 log = logging.getLogger(__name__)
 
-MARKETS = {"US": "XNYS"}  # market -> exchange calendar
 OVERLAP_SESSIONS = 5  # re-fetch this many stored sessions to detect splits/corrections
 MAX_CLOSE_DRIFT = 0.005  # 0.5%: stored vs re-fetched close beyond this means history was adjusted
 
@@ -21,7 +21,7 @@ MAX_CLOSE_DRIFT = 0.005  # 0.5%: stored vs re-fetched close beyond this means hi
 def get_or_create_instrument(session: Session, symbol: str, market: str) -> Instrument:
     inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
     if inst is None:
-        inst = Instrument(symbol=symbol, market=market, calendar_code=MARKETS[market])
+        inst = Instrument(symbol=symbol, market=market, calendar_code=MARKETS[market].calendar)
         session.add(inst)
         session.flush()
     return inst
@@ -36,7 +36,8 @@ def ingest_symbol(
     """
     now = now or datetime.now(timezone.utc)
     symbol = symbol.upper()
-    calendar_code = MARKETS[market]
+    calendar_code = MARKETS[market].calendar
+    params = MARKETS[market].provider_params
     inst = get_or_create_instrument(session, symbol, market)
 
     overlap = session.execute(
@@ -51,7 +52,7 @@ def ingest_symbol(
 
     try:
         start = min(stored_close) if overlap else None
-        raw = provider.daily_history(symbol, start, None, 5000)
+        raw = provider.daily_history(symbol, start, None, 5000, params)
         bars, report = validate_daily_bars(raw.rows, calendar_code, now=now)
 
         # Split-adjusted history changes retroactively after a split; appending would mix price bases.
@@ -60,7 +61,7 @@ def ingest_symbol(
         if drifted:
             log.warning("%s: stored closes changed on %s, re-fetching full history", symbol, drifted)
             run.mode = "full_refetch"
-            raw = provider.daily_history(symbol, None, None, 5000)
+            raw = provider.daily_history(symbol, None, None, 5000, params)
             bars, report = validate_daily_bars(raw.rows, calendar_code, now=now)
             session.execute(delete(PriceBar).where(PriceBar.instrument_id == inst.id))
 

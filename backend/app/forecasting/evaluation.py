@@ -89,7 +89,7 @@ def evaluate(preds: pd.DataFrame, baseline_brier: float | None = None) -> dict:
         med = preds["volatility_20d"].median()  # evaluation-time bucketing only, never a model input
         regimes["volatility"] = by(np.where(preds["volatility_20d"] > med, "high volatility", "low volatility"))
     if "mkt_dist_sma_50" in preds and preds["mkt_dist_sma_50"].notna().any():
-        regimes["market_trend"] = by(np.where(preds["mkt_dist_sma_50"] >= 0, "SPY above SMA 50", "SPY below SMA 50"))
+        regimes["market_trend"] = by(np.where(preds["mkt_dist_sma_50"] >= 0, "index above SMA 50", "index below SMA 50"))
 
     return {
         "overall": overall,

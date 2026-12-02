@@ -136,8 +136,8 @@ def test_search(client):
     for s in ("AAPL", "AMZN", "MSFT"):
         client.get(f"/api/v1/stocks/{s}/daily")
     body = client.get("/api/v1/stocks", params={"q": "a"}).json()
-    assert body == [{"symbol": "AAPL", "exchange": "NASDAQ", "latest_session": "2025-06-30"},
-                    {"symbol": "AMZN", "exchange": "NASDAQ", "latest_session": "2025-06-30"}]
+    assert body == [{"symbol": "AAPL", "market": "US", "exchange": "NASDAQ", "latest_session": "2025-06-30"},
+                    {"symbol": "AMZN", "market": "US", "exchange": "NASDAQ", "latest_session": "2025-06-30"}]
     assert client.get("/api/v1/stocks", params={"q": "A%"}).status_code == 422
 
 

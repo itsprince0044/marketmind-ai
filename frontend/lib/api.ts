@@ -61,6 +61,7 @@ export type Validation = {
   dropped_in_progress_session: string | null;
   last_completed_session: string | null;
   is_stale: boolean;
+  calendar_warning: string | null;
 };
 
 export type Daily = {
@@ -100,7 +101,8 @@ export type Scan = {
   market: string;
   signal: string | null;
   signal_description: string | null;
-  expected_session: string;
+  expected_session: string | null;
+  calendar_warning: string | null;
   symbols_scanned: number;
   stale_symbols: string[];
   matches: number;
@@ -110,17 +112,25 @@ export type Scan = {
 
 export type MarketStatus = {
   market: string;
+  name: string;
   calendar: string;
+  index_proxy: string;
+  index_name: string;
+  data_plan: string;
+  note: string;
   exchange_timezone: string;
   exchange_time: string;
-  is_open: boolean;
-  next_open: string;
-  next_close: string;
-  last_completed_session: string;
+  calendar_ends: string;
+  calendar_warning: string | null;
+  // null when the exchange calendar has no data for today (see calendar_warning)
+  is_open: boolean | null;
+  next_open: string | null;
+  next_close: string | null;
+  last_completed_session: string | null;
   data_type: string;
 };
 
-export type SearchHit = { symbol: string; exchange: string | null; latest_session: string | null };
+export type SearchHit = { symbol: string; market: string; exchange: string | null; latest_session: string | null };
 
 export type NewsLabel = "bullish" | "bearish" | "uncertain";
 
@@ -154,7 +164,7 @@ export type NewsItem = {
   assessment: { label: NewsLabel; reasons: string[]; note: string };
 };
 
-export type NewsResponse = { source: string; items: NewsItem[]; refresh_error?: string | null; disclaimer: string };
+export type NewsResponse = { source: string | null; items: NewsItem[]; refresh_error?: string | null; disclaimer: string; unavailable?: string };
 
 export type Metrics = {
   n: number;
@@ -208,6 +218,8 @@ export type Forecast = {
 };
 export type StockForecast = {
   symbol: string;
+  market: string;
+  exchange_timezone: string;
   primary_model: string;
   forecasts: Forecast[];
   backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string }>;

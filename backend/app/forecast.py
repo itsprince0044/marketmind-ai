@@ -17,22 +17,24 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_engine, init_db
+from app.markets import MARKETS
 from app.forecasting.service import predict_next, run_backtest, score_predictions
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="MarketMind forecasting")
     parser.add_argument("command", choices=["backtest", "predict", "score"])
+    parser.add_argument("--market", choices=list(MARKETS), default="US")
     args = parser.parse_args()
     logging.basicConfig(level=get_settings().log_level, format="%(levelname)s %(message)s")
     init_db()
     with Session(get_engine()) as session:
         try:
             if args.command == "backtest":
-                for version, m in run_backtest(session).items():
+                for version, m in run_backtest(session, args.market).items():
                     print(version, json.dumps(m["overall"]), "\n  ->", m["verdict"]["reason"])
             elif args.command == "predict":
-                preds = predict_next(session, datetime.now(timezone.utc))
+                preds = predict_next(session, datetime.now(timezone.utc), args.market)
                 print(f"stored {len(preds)} forecasts")
             else:
                 print(f"scored {score_predictions(session)} forecasts")

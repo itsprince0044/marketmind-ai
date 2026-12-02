@@ -1,0 +1,12 @@
+# India core universe (NSE tickers). Index proxy first.
+NIFTYBEES   # Nippon India Nifty 50 BeES ETF
+RELIANCE
+TCS
+HDFCBANK
+INFY
+ICICIBANK
+HINDUNILVR
+ITC
+SBIN
+BHARTIARTL
+LT

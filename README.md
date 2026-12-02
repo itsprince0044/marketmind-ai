@@ -1,6 +1,6 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 6 (Claude research assistant and an MCP server over MarketMind's data).**
+AI-assisted stock market intelligence platform. **Current status: Phase 7, the last roadmap phase (multi-market: US, UK, India, Philippines).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works
@@ -30,6 +30,12 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
   backtest reports out-of-sample accuracy, Brier score, calibration and range coverage, by stock,
   industry and market condition. A model is only called reliable if it beats the base rate by
   more than sampling error. **On AAPL 2010–2026, none does**, which is the expected, honest result.
+- **Markets** (Phase 7): US, UK (LSE), India (NSE) and the Philippines (PSE), each with its own
+  exchange calendar, timezone, currency and index ETF. Pick one with the switcher in the header
+  (`?market=UK` in URLs, `--market UK` on the command line). **Only US data works on the free
+  Twelve Data key**: UK and India need its Grow plan, the Philippines its Ultra plan. Without
+  them the app explains what's missing. Vietnam and Nepal aren't supported: no exchange calendar
+  library and no data from Twelve Data. SEC company events stay US-only.
 - **AI research** (Phase 6): six read-only research tools (market overview, stock search, stock
   analysis, scanner, SEC events, forecast report) served by an **MCP server** for any MCP client,
   and used by a **research assistant** page where Claude answers questions from that data only.
@@ -65,6 +71,19 @@ python -m app.ingest --news --universe universe/us_core.txt   # last 365 days of
 ```
 
 Load **SPY** prices too, so reactions can be compared with the market.
+
+## Other markets
+
+```bash
+python -m app.ingest --market UK --universe universe/uk_core.txt     # needs a Twelve Data Grow key
+python -m app.ingest --market IN --universe universe/in_core.txt
+python -m app.forecast backtest --market UK
+```
+
+The same ticker can exist in two markets (e.g. BP in London and New York); they are stored separately.
+UK prices are usually in pence (GBp), shown exactly as the provider reports them. India's trading days
+use the BSE calendar, which only runs as far as BSE has published holidays (currently 31 Dec 2026).
+After that the app reports "calendar ends" instead of guessing; update `exchange_calendars` to extend it.
 
 ## Forecasts
 

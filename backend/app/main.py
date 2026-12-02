@@ -8,7 +8,8 @@ from typing import Annotated, Literal
 import anthropic
 
 import pandas as pd
-from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query
+from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,10 +21,12 @@ from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.twelvedata import TwelveDataProvider
 from app.forecasting.service import latest_backtests, live_performance, stock_forecast
 from app.services.indicators import compute_indicators
-from app.services.ingestion import MARKETS, ingest_symbol
+from app.markets import MARKETS, UNSUPPORTED
+from app.services.ingestion import ingest_symbol
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
-from app.services.validation import get_calendar, last_completed_session, validate_daily_bars
+from app.services.validation import (CalendarCoverageError, get_calendar, last_completed_session,
+                                     validate_daily_bars)
 
 logging.basicConfig(level=get_settings().log_level)
 log = logging.getLogger(__name__)
@@ -47,6 +50,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+MarketCode = Literal[tuple(MARKETS)]
 SignalName = StrEnum("SignalName", list(SIGNALS))
 SortField = StrEnum("SortField", SORTABLE)
 NewsCategory = StrEnum("NewsCategory", list(CATEGORIES))
@@ -75,28 +79,46 @@ def get_claude() -> anthropic.AsyncAnthropic:
     return anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key or None)
 
 
+@app.exception_handler(CalendarCoverageError)
+def calendar_coverage(_: Request, exc: CalendarCoverageError) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "database": check_database()}
 
 
+@app.get("/api/v1/markets")
+def markets() -> dict:
+    """Supported markets, plus requested ones that can't be supported yet and why."""
+    return {"supported": [{"code": m.code, "name": m.name, "calendar": m.calendar, "index_proxy": m.index_proxy,
+                           "index_name": m.index_name, "data_plan": m.data_plan, "note": m.note}
+                          for m in MARKETS.values()],
+            "unsupported": UNSUPPORTED}
+
+
 @app.get("/api/v1/market/status")
-def market_status(market: Literal["US"] = "US") -> dict:
+def market_status(market: MarketCode = "US") -> dict:
     """Exchange clock and session state, from the exchange calendar (holidays and half-days included)."""
-    cal = get_calendar(MARKETS[market])
+    m = MARKETS[market]
+    cal = get_calendar(m.calendar)
     now = datetime.now(timezone.utc)
     minute = pd.Timestamp(now).floor("min")
-    return {
-        "market": market,
-        "calendar": MARKETS[market],
-        "exchange_timezone": str(cal.tz),
-        "exchange_time": now.astimezone(cal.tz).isoformat(),
-        "is_open": bool(cal.is_open_on_minute(minute)),
-        "next_open": cal.next_open(minute).isoformat(),
-        "next_close": cal.next_close(minute).isoformat(),
-        "last_completed_session": last_completed_session(MARKETS[market], now),
-        "data_type": "end_of_day",
+    out = {
+        "market": market, "name": m.name, "calendar": m.calendar, "index_proxy": m.index_proxy,
+        "index_name": m.index_name, "data_plan": m.data_plan, "note": m.note,
+        "exchange_timezone": str(cal.tz), "exchange_time": now.astimezone(cal.tz).isoformat(),
+        "calendar_ends": cal.last_session.date(), "data_type": "end_of_day",
     }
+    try:
+        out |= {"is_open": bool(cal.is_open_on_minute(minute)), "next_open": cal.next_open(minute).isoformat(),
+                "next_close": cal.next_close(minute).isoformat(),
+                "last_completed_session": last_completed_session(m.calendar, now), "calendar_warning": None}
+    except (CalendarCoverageError, ValueError) as exc:  # past the calendar's end: clock unknown, say so
+        out |= {"is_open": None, "next_open": None, "next_close": None, "last_completed_session": None,
+                "calendar_warning": str(exc)}
+    return out
 
 
 @app.get("/api/v1/stocks")
@@ -104,15 +126,15 @@ def search_stocks(
     session: Annotated[Session, Depends(get_session)],
     q: Annotated[str, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    market: MarketCode | None = None,
 ) -> list[dict]:
-    """Search stored instruments by symbol prefix."""
-    rows = session.execute(
-        select(Instrument.symbol, Instrument.exchange, func.max(PriceBar.session_date))
-        .join(PriceBar, isouter=True)
-        .where(Instrument.symbol.startswith(q.upper()))
-        .group_by(Instrument.id).order_by(Instrument.symbol).limit(limit)
-    ).all()
-    return [{"symbol": s, "exchange": e, "latest_session": d} for s, e, d in rows]
+    """Search stored instruments by symbol prefix, in one market or all of them."""
+    query = (select(Instrument.symbol, Instrument.market, Instrument.exchange, func.max(PriceBar.session_date))
+             .join(PriceBar, isouter=True).where(Instrument.symbol.startswith(q.upper())))
+    if market:
+        query = query.where(Instrument.market == market)
+    rows = session.execute(query.group_by(Instrument.id).order_by(Instrument.symbol, Instrument.market).limit(limit)).all()
+    return [{"symbol": s, "market": m, "exchange": e, "latest_session": d} for s, m, e, d in rows]
 
 
 @app.get("/api/v1/stocks/{symbol}/daily")
@@ -124,11 +146,12 @@ def daily_history(
     end_date: date | None = None,
     outputsize: Annotated[int, Query(ge=1, le=5000)] = 300,
     refresh: Annotated[bool, Query(description="false = serve stored data only, never call the provider")] = True,
+    market: MarketCode = "US",
 ) -> dict:
     """Stored daily bars with indicators. Fetches from the provider first if the stored data is missing or stale."""
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
-    symbol, market, now = symbol.upper(), "US", datetime.now(timezone.utc)
+    symbol, now = symbol.upper(), datetime.now(timezone.utc)
 
     def stored_latest() -> date | None:
         return session.scalar(
@@ -138,10 +161,14 @@ def daily_history(
         )
 
     latest, refresh_error = stored_latest(), None
+    try:
+        expected = last_completed_session(MARKETS[market].calendar, now)
+    except CalendarCoverageError as exc:  # can't tell if stored data is current: serve it, flagged, no refresh
+        expected, refresh_error, refresh = None, str(exc), False
     if not refresh:
         if latest is None:
             raise HTTPException(status_code=404, detail=f"{symbol} has no stored data")
-    elif latest is None or latest < last_completed_session(MARKETS[market], now):
+    elif latest is None or latest < expected:
         if provider is None:
             refresh_error = "TWELVEDATA_API_KEY is not configured"
         else:
@@ -205,10 +232,11 @@ def scanner(
     order: Literal["asc", "desc"] | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     include_stale: bool = False,
+    market: MarketCode = "US",
 ) -> dict:
-    """Scan stored US stocks. Uses only data already ingested; run `python -m app.ingest` to update it."""
+    """Scan stored stocks in one market. Uses only data already ingested; run `python -m app.ingest` to update it."""
     result = scan(
-        session, datetime.now(timezone.utc), "US",
+        session, datetime.now(timezone.utc), market,
         signal=signal.value if signal else None, filters=filters,
         sort=sort.value if sort else None,
         ascending=None if order is None else order == "asc",
@@ -236,7 +264,7 @@ def news_feed(
     label: NewsLabel | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 30,
 ) -> dict:
-    """Latest stored company events across all symbols, newest first. Never calls the SEC."""
+    """Latest stored company events across US symbols, newest first. Never calls the SEC."""
     items = list_news(session, datetime.now(timezone.utc), category=category and category.value, label=label, limit=limit)
     return {"source": "SEC EDGAR", "items": items, "disclaimer": DISCLAIMER}
 
@@ -250,9 +278,14 @@ def stock_news(
     label: NewsLabel | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 30,
     refresh: bool = True,
+    market: MarketCode = "US",
 ) -> dict:
     """Company events for one symbol. Fetches new SEC filings first if the last check is over 6 hours old."""
     symbol, now, refresh_error = symbol.upper(), datetime.now(timezone.utc), None
+    if market != "US":  # a same-named US ticker is a different company; never show its filings here
+        return {"symbol": symbol, "source": None, "items": [], "refresh_error": None, "disclaimer": DISCLAIMER,
+                "unavailable": "Company events come from SEC EDGAR, which covers US-listed companies only. "
+                               f"No filings source is connected for {MARKETS[market].name}."}
     if refresh and needs_refresh(session, symbol, now):
         if sec is None:
             refresh_error = "SEC_USER_AGENT is not configured"
@@ -270,23 +303,25 @@ def stock_news(
 def forecast(
     symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
     session: Annotated[Session, Depends(get_session)],
+    market: MarketCode = "US",
 ) -> dict:
     """Latest recorded next-session forecasts for a stock, with factors and the models' track records.
     Read-only: forecasts are only created by `python -m app.forecast predict`, before the target session."""
-    return stock_forecast(session, symbol, datetime.now(timezone.utc))
+    return stock_forecast(session, symbol, datetime.now(timezone.utc), market)
 
 
 @app.get("/api/v1/forecasts/performance")
 def forecast_performance(
     session: Annotated[Session, Depends(get_session)],
     window: Annotated[int, Query(description="days: 7, 30, 90 or 365")] = 30,
+    market: MarketCode = "US",
 ) -> dict:
     """Accuracy tracker: live forecasts scored against real outcomes, plus the latest walk-forward backtests."""
     if window not in (7, 30, 90, 365):  # Literal[int] doesn't coerce query strings, so check explicitly
         raise HTTPException(status_code=422, detail="window must be 7, 30, 90 or 365")
     now = datetime.now(timezone.utc)
-    return {"window_days": window, "live": live_performance(session, now, window),
-            "backtest": latest_backtests(session), "disclaimer": DISCLAIMER}
+    return {"market": market, "window_days": window, "live": live_performance(session, now, window, market=market),
+            "backtest": latest_backtests(session, market), "disclaimer": DISCLAIMER}
 
 
 @app.post("/api/v1/assistant")

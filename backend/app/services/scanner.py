@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.models import Instrument, PriceBar
 from app.services.indicators import add_indicators, to_records
-from app.services.ingestion import MARKETS
-from app.services.validation import last_completed_session
+from app.markets import MARKETS
+from app.services.validation import CalendarCoverageError, last_completed_session
 
 HISTORY_DAYS = 450  # calendar days loaded per symbol: enough for SMA 200 and the 52-week range
 
@@ -123,12 +123,15 @@ def scan(
     include_stale: bool = False,
 ) -> dict:
     sig = SIGNALS[signal] if signal else None
-    expected = last_completed_session(MARKETS[market], now)
+    try:
+        expected, warning = last_completed_session(MARKETS[market].calendar, now), None
+    except CalendarCoverageError as exc:  # can't know the latest session, so nothing can be shown as current
+        expected, warning = None, str(exc)
     snap = latest_snapshot(session, market, now)
 
     stale: list[str] = []
     if not snap.empty:
-        snap["is_stale"] = snap["date"] < expected
+        snap["is_stale"] = True if expected is None else snap["date"] < expected
         stale = sorted(snap.loc[snap["is_stale"], "symbol"])
         if not include_stale:
             snap = snap[~snap["is_stale"]]
@@ -152,6 +155,7 @@ def scan(
         "signal": signal,
         "signal_description": sig.description if sig else None,
         "expected_session": expected,
+        "calendar_warning": warning,
         "symbols_scanned": scanned,
         "stale_symbols": stale,
         "matches": matches,

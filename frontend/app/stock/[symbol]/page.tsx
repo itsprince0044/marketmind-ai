@@ -6,6 +6,7 @@ import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Bar, type Daily, type NewsResponse, type StockForecast } from "@/lib/api";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
+import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
 const RANGES = { "3M": 63, "6M": 126, "1Y": 252, "5Y": 1260, Max: 5000 } as const;
 type Range = keyof typeof RANGES;
@@ -20,15 +21,20 @@ export default function StockPage({ params, searchParams }: PageProps<"/stock/[s
 
 async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">, "params" | "searchParams">) {
   const symbol = (await params).symbol.toUpperCase();
-  const rangeParam = (await searchParams).range;
-  const range: Range = typeof rangeParam === "string" && rangeParam in RANGES ? (rangeParam as Range) : "1Y";
-  const res = await api<Daily>(`/api/v1/stocks/${encodeURIComponent(symbol)}/daily?outputsize=${RANGES[range]}`);
+  const sp = await searchParams;
+  const market = marketOf(sp);
+  const range: Range = typeof sp.range === "string" && sp.range in RANGES ? (sp.range as Range) : "1Y";
+  const res = await api<Daily>(
+    `/api/v1/stocks/${encodeURIComponent(symbol)}/daily?outputsize=${RANGES[range]}${marketQuery(market)}`);
 
   if (!res.ok) {
     return (
       <div className="space-y-3">
         <h1 className="text-xl font-semibold">{symbol}</h1>
-        <Notice>{res.status === 404 ? `No US daily data found for ${symbol}.` : res.error}</Notice>
+        <Notice>{res.status === 404 ? `No ${MARKETS[market]} daily data found for ${symbol}.` : res.error}</Notice>
+        {market !== "US" && res.status !== 404 && (
+          <p className="text-xs text-muted">{MARKETS[market]} prices need a paid Twelve Data plan; the free key covers US stocks only.</p>
+        )}
       </div>
     );
   }
@@ -40,7 +46,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{meta.symbol}</h1>
-          <p className="text-xs text-muted">{[meta.exchange, meta.mic_code, meta.currency].filter(Boolean).join(" · ")}</p>
+          <p className="text-xs text-muted">{[MARKETS[market], meta.exchange, meta.mic_code, meta.currency].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="flex items-baseline gap-3">
           <span className="num text-3xl">{num(l.close)}</span>
@@ -54,7 +60,8 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </p>
       </div>
 
-      {(v.is_stale || meta.refresh_error) && (
+      {v.calendar_warning && <Notice kind="warn">{v.calendar_warning}</Notice>}
+      {(v.is_stale || meta.refresh_error) && !v.calendar_warning && (
         <Notice kind="warn">
           Data may be out of date: latest stored session is {sessionDate(l.date)}
           {v.last_completed_session && `, latest completed session is ${sessionDate(v.last_completed_session)}`}.
@@ -69,7 +76,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
             {(Object.keys(RANGES) as Range[]).map((r) => (
               <Link
                 key={r}
-                href={`/stock/${meta.symbol}?range=${r}`}
+                href={withMarket(`/stock/${meta.symbol}?range=${r}`, market)}
                 aria-current={r === range ? "page" : undefined}
                 className={`rounded px-2 py-0.5 text-xs ${r === range ? "bg-raised text-ink" : "text-muted hover:text-ink"}`}
               >
@@ -166,22 +173,32 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
       </div>
 
       <Suspense fallback={<Panel title="Next-session outlook"><p className="px-3 py-4 text-muted">Loading forecast…</p></Panel>}>
-        <StockForecastPanel symbol={meta.symbol} />
+        <StockForecastPanel symbol={meta.symbol} market={market} />
       </Suspense>
 
       <Suspense fallback={<Panel title="Company events (SEC filings)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
-        <StockNews symbol={meta.symbol} />
+        <StockNews symbol={meta.symbol} market={market} />
       </Suspense>
     </div>
   );
 }
 
-async function StockForecastPanel({ symbol }: { symbol: string }) {
-  const res = await api<StockForecast>(`/api/v1/stocks/${encodeURIComponent(symbol)}/forecast`);
-  return res.ok ? <ForecastPanel data={res.data} /> : <Notice>{res.error}</Notice>;
+async function StockForecastPanel({ symbol, market }: { symbol: string; market: MarketCode }) {
+  const res = await api<StockForecast>(`/api/v1/stocks/${encodeURIComponent(symbol)}/forecast?${marketQuery(market)}`);
+  return res.ok ? <ForecastPanel data={res.data} market={market} /> : <Notice>{res.error}</Notice>;
 }
 
-async function StockNews({ symbol }: { symbol: string }) {
+async function StockNews({ symbol, market }: { symbol: string; market: MarketCode }) {
+  if (market !== "US") {
+    return (
+      <Panel title="Company events">
+        <p className="px-3 py-4 text-muted">
+          Company events come from SEC EDGAR, which covers US-listed companies only. No filings source is connected
+          for {MARKETS[market]} yet.
+        </p>
+      </Panel>
+    );
+  }
   const res = await api<NewsResponse>(`/api/v1/stocks/${encodeURIComponent(symbol)}/news?limit=15`);
   return (
     <Panel

@@ -1,5 +1,5 @@
 // Market codes the backend supports (GET /api/v1/markets is the source of truth; the backend 422s anything else).
-export const MARKETS = { US: "US", UK: "UK", IN: "India", PH: "Philippines" } as const;
+export const MARKETS = { US: "US", UK: "UK", IN: "India" } as const;
 export type MarketCode = keyof typeof MARKETS;
 
 type SP = Record<string, string | string[] | undefined>;

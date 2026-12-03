@@ -33,7 +33,7 @@ def client(db):
 def test_registry_is_consistent():
     for m in MARKETS.values():
         assert get_calendar(m.calendar).tz is not None and m.index_proxy and m.provider_params
-    assert MARKETS["UK"].provider_params == {"mic_code": "XLON"}
+    assert MARKETS["UK"].provider_params == {"yahoo_suffix": ".L"}
 
 
 def test_uk_ingestion_uses_london_calendar_and_listing(db):
@@ -41,7 +41,7 @@ def test_uk_ingestion_uses_london_calendar_and_listing(db):
     data.append({**data[-1], "date": "2025-08-25"})  # UK Summer bank holiday (US markets were open)
     provider = FakeProvider({"BARC": data})
     run = ingest_symbol(db, provider, "BARC", "UK", now=datetime(2025, 8, 26, 20, tzinfo=timezone.utc))
-    assert provider.market_params == {"mic_code": "XLON"}
+    assert provider.market_params == {"yahoo_suffix": ".L"}
     assert run.report["calendar"] == "XLON"
     assert run.report["rejected"] == [{"date": "2025-08-25", "issue": "not a XLON trading session"}]
     july_4 = date(2025, 7, 4)  # US holiday, normal London session
@@ -94,7 +94,7 @@ def test_scanner_reports_calendar_gap(db):
 
 def test_market_endpoints(client):
     body = client.get("/api/v1/markets").json()
-    assert [m["code"] for m in body["supported"]] == ["US", "UK", "IN", "PH"] and set(body["unsupported"]) == {"VN", "NP"}
+    assert [m["code"] for m in body["supported"]] == ["US", "UK", "IN"] and set(body["unsupported"]) == {"PH", "VN", "NP"}
     uk = client.get("/api/v1/market/status", params={"market": "UK"}).json()
     assert uk["exchange_timezone"] == "Europe/London" and uk["index_proxy"] == "ISF" and "is_open" in uk
     assert client.get("/api/v1/market/status", params={"market": "VN"}).status_code == 422
@@ -109,3 +109,41 @@ def test_forecast_features_use_the_markets_own_index(db):
     data = load_dataset(db, "UK")
     assert set(data["symbol"]) == {"BARC", "ISF"} and data["mkt_ret_5d"].notna().any()
     assert load_dataset(db, "US").empty  # markets never mix
+
+
+def test_yahoo_provider_parses_chart_and_routes_by_market():
+    import httpx
+    from app.providers.yahoo import MarketRouter, YahooProvider
+    seen = []
+    chart = {"chart": {"result": [{
+        "meta": {"currency": "INR", "fullExchangeName": "NSE", "exchangeTimezoneName": "Asia/Kolkata"},
+        "timestamp": [1764646200, 1764732600, 1764819000],  # 2025-12-02/03/04 09:15 IST
+        "indicators": {"quote": [{"open": [1, None, 3], "high": [1, None, 3], "low": [1, None, 3],
+                                  "close": [1, None, 3], "volume": [10, None, 30]}]}}], "error": None}}
+
+    def handler(req):
+        seen.append(req.url)
+        return httpx.Response(200, json=chart)
+    yahoo = YahooProvider(transport=httpx.MockTransport(handler))
+    raw = yahoo.daily_history("BT.A", None, None, 10, {"yahoo_suffix": ".NS"})
+    assert seen[0].path.endswith("/BT-A.NS") and raw.symbol == "BT.A" and raw.source == "yahoo"
+    assert [r["date"] for r in raw.rows] == ["2025-12-02", "2025-12-04"]  # null (halt) rows skipped, local dates
+
+    class Td:
+        def daily_history(self, *a):
+            return "twelvedata"
+    router = MarketRouter(Td(), yahoo)
+    assert router.daily_history("AAPL", None, None, 5, {"country": "United States"}) == "twelvedata"
+    assert router.daily_history("X", None, None, 5, {"yahoo_suffix": ".L"}).source == "yahoo"
+    assert MarketRouter(None, yahoo).daily_history("AAPL", None, None, 5, {"country": "United States"}).source == "yahoo"
+
+
+def test_yahoo_unknown_symbol_is_404():
+    import httpx
+    from app.providers.base import ProviderError
+    from app.providers.yahoo import YahooProvider
+    body = {"chart": {"result": None, "error": {"code": "Not Found"}}}
+    yahoo = YahooProvider(transport=httpx.MockTransport(lambda r: httpx.Response(404, json=body)))
+    with pytest.raises(ProviderError) as exc:
+        yahoo.daily_history("NOPE", None, None, 5, {"yahoo_suffix": ".L"})
+    assert exc.value.status_code == 404

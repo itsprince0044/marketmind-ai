@@ -15,8 +15,8 @@ log = logging.getLogger(__name__)
 MODEL = "claude-opus-5-5"
 MAX_TURNS = 8
 
-SYSTEM = """You are MarketMind's research assistant for stocks in the US, UK, India and the Philippines \
-(tools take a `market` code: US, UK, IN, PH; default US). Answer using the tools; they serve stored \
+SYSTEM = """You are MarketMind's research assistant for stocks in the US, UK and India \
+(tools take a `market` code: US, UK, IN; default US). Answer using the tools; they serve stored \
 end-of-day data, SEC filings and model forecasts from a local database.
 
 Rules:

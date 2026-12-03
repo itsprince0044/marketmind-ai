@@ -141,6 +141,12 @@ def latest_backtests(session: Session, market: str = "US") -> dict:
                               "symbols": r.symbols, **r.metrics} for r in runs}
 
 
+def primary_model(backtests: dict) -> str:
+    """The most skilful model out-of-sample (base rate if nothing beats it)."""
+    ranked = sorted(backtests.items(), key=lambda kv: -(kv[1]["overall"] or {}).get("brier_skill_vs_base_rate", -1))
+    return ranked[0][0] if ranked else VERSIONS["lightgbm"]
+
+
 def _factors(contributions: dict, features: dict, sign: int) -> list[dict]:
     items = sorted(((k, v) for k, v in contributions.items() if v * sign > 0), key=lambda kv: -abs(kv[1]))[:4]
     return [{"feature": k, "label": FEATURES[k], "value": features.get(k), "contribution": v} for k, v in items]
@@ -150,9 +156,7 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
     symbol = symbol.upper()
     inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
     backtests = latest_backtests(session, market)
-    # primary model: the most skilful one out-of-sample (base rate if nothing beats it)
-    ranked = sorted(backtests.items(), key=lambda kv: -(kv[1]["overall"] or {}).get("brier_skill_vs_base_rate", -1))
-    primary = ranked[0][0] if ranked else VERSIONS["lightgbm"]
+    primary = primary_model(backtests)
 
     forecasts = []
     if inst:

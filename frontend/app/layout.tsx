@@ -42,7 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
         <footer className="border-t border-line px-4 py-4 text-center text-xs text-muted">
-          End-of-day market data (US, UK, India, Philippines). For research only, not investment advice. Charts by TradingView Lightweight Charts.
+          End-of-day market data (US, UK, India). For research only, not investment advice. Charts by TradingView Lightweight Charts.
         </footer>
       </body>
     </html>

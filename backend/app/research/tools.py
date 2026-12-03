@@ -1,6 +1,6 @@
 """Research tools shared by the MCP server and the in-app assistant.
 
-Read-only by design: they serve stored data only and never call Twelve Data or the SEC, so a model
+Read-only by design: they serve stored data only and never call a price provider or the SEC, so a model
 can't trigger provider calls or change the database. Every result says where its data came from and when.
 """
 
@@ -52,7 +52,7 @@ def market_overview(market: Market = "US") -> dict[str, Any]:
             "most_active": _snapshot(active["results"]),
             "stale_symbols_excluded": movers.get("stale_symbols", []),
             "calendar_warning": movers.get("calendar_warning"),
-            "source": "Twelve Data daily bars stored locally (end of day, not live)",
+            "source": f"{MARKETS[market].data_source} daily bars stored locally (end of day, not live)",
         }
     return _run(run)
 

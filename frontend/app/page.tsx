@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { MarketSummary } from "@/components/MarketSummary";
 import { NewsList } from "@/components/NewsList";
 import { COLUMNS, Notice, Panel, ScanTable, Sparkline } from "@/components/ui";
-import { api, type Daily, type MarketStatus, type NewsResponse, type Scan } from "@/lib/api";
+import { api, type Daily, type MarketStatus, type MarketSummary as Summary, type NewsResponse, type Scan } from "@/lib/api";
 import { exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
@@ -11,7 +12,7 @@ type SP = Promise<Record<string, string | string[] | undefined>>;
 const BOARDS = [
   { signal: "gainers", title: "Top gainers", cols: ["close", "change_pct", "volume"] },
   { signal: "losers", title: "Top decliners", cols: ["close", "change_pct", "volume"] },
-  { signal: "most_active", title: "Most active ($ volume)", cols: ["close", "change_pct", "dollar_volume"] },
+  { signal: "most_active", title: "Most active (value traded)", cols: ["close", "change_pct", "dollar_volume"] },
   { signal: "unusual_volume", title: "Unusual volume", cols: ["close", "change_pct", "relative_volume"] },
 ];
 
@@ -35,13 +36,9 @@ async function Market({ searchParams }: { searchParams: SP }) {
     <div className="space-y-6">
       <StatusBar s={s} />
       {s.calendar_warning && <Notice kind="warn">{s.calendar_warning}</Notice>}
-      {market !== "US" && (
-        <Notice kind="info">
-          {s.name}: prices need a Twelve Data <strong>{s.data_plan}</strong> plan (the free key covers US stocks
-          only). Load data with <code>python -m app.ingest --market {market} --universe universe/{market.toLowerCase()}_core.txt</code>.
-          {s.note && <> {s.note}</>}
-        </Notice>
-      )}
+      <Suspense fallback={<div className="h-40 rounded-md bg-panel" />}>
+        <SummarySection market={market} />
+      </Suspense>
       <div className="grid gap-4 sm:grid-cols-2">
         {benchmarks.map((b) => (
           <Suspense key={b.symbol} fallback={<div className="h-24 rounded-md bg-panel" />}>
@@ -68,8 +65,14 @@ async function Market({ searchParams }: { searchParams: SP }) {
           </p>
         </Panel>
       )}
+      <p className="text-xs text-muted">Prices: {s.data_source}. {s.note}</p>
     </div>
   );
+}
+
+async function SummarySection({ market }: { market: MarketCode }) {
+  const res = await api<Summary>(`/api/v1/market/summary?market=${market}`);
+  return res.ok ? <MarketSummary s={res.data} market={market} /> : <Notice>{res.error}</Notice>;
 }
 
 async function LatestEvents() {

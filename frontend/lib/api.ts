@@ -116,7 +116,7 @@ export type MarketStatus = {
   calendar: string;
   index_proxy: string;
   index_name: string;
-  data_plan: string;
+  data_source: string;
   note: string;
   exchange_timezone: string;
   exchange_time: string;
@@ -242,4 +242,32 @@ export type AssistantAnswer = {
   usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number };
   asked_at: string;
   disclaimer: string;
+};
+
+export type Move = {
+  symbol: string; close: number; change_pct: number | null; relative_volume: number | null;
+  dollar_volume: number; date: string;
+};
+
+/** GET /api/v1/market/summary: rule-based, from stored end-of-day data. Optional fields are absent when no stock is current. */
+export type MarketSummary = {
+  market: string;
+  session: string | null;
+  headline: string;
+  stocks: number;
+  stale_symbols: string[];
+  calendar_warning: string | null;
+  indexes: (Move & { name: string; is_current: boolean })[];
+  breadth?: { advancers: number; decliners: number; unchanged: number };
+  value_flow?: { rising_value: number; falling_value: number; rising_share: number | null; note: string };
+  gainers?: Move[];
+  losers?: Move[];
+  attention?: Move[];
+  most_traded?: Move[];
+  watch?: { signal: string; description: string; symbols: string[] }[];
+  outlook?: {
+    model: string; target_session: string; forecasts: number; lean_up: number; lean_down: number;
+    verdict: { reliable: boolean; reason: string };
+  } | null;
+  other_markets?: { market: string; name: string; index_proxy: string; change_pct: number | null; date: string | null }[];
 };

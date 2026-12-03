@@ -1,6 +1,6 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 7, the last roadmap phase (multi-market: US, UK, India, Philippines).**
+AI-assisted stock market intelligence platform. **Current status: Phase 7, the last roadmap phase (multi-market: US, UK, India).**
 Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works
@@ -30,12 +30,13 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
   backtest reports out-of-sample accuracy, Brier score, calibration and range coverage, by stock,
   industry and market condition. A model is only called reliable if it beats the base rate by
   more than sampling error. **On AAPL 2010–2026, none does**, which is the expected, honest result.
-- **Markets** (Phase 7): US, UK (LSE), India (NSE) and the Philippines (PSE), each with its own
-  exchange calendar, timezone, currency and index ETF. Pick one with the switcher in the header
-  (`?market=UK` in URLs, `--market UK` on the command line). **Only US data works on the free
-  Twelve Data key**: UK and India need its Grow plan, the Philippines its Ultra plan. Without
-  them the app explains what's missing. Vietnam and Nepal aren't supported: no exchange calendar
-  library and no data from Twelve Data. SEC company events stay US-only.
+- **Markets** (Phase 7): US, UK (LSE) and India (NSE), each with its own exchange calendar,
+  timezone, currency and index ETF. Pick one with the switcher in the header (`?market=UK` in URLs,
+  `--market UK` on the command line). **Prices are free**: UK and India come from Yahoo Finance's
+  unofficial chart endpoint (no key; it can change or rate-limit without notice), the US from
+  Twelve Data when `TWELVEDATA_API_KEY` is set and from Yahoo otherwise. Every price shows its
+  source. The Philippines (no free source; Twelve Data Ultra), Vietnam and Nepal aren't supported.
+  SEC company events stay US-only.
 - **AI research** (Phase 6): six read-only research tools (market overview, stock search, stock
   analysis, scanner, SEC events, forecast report) served by an **MCP server** for any MCP client,
   and used by a **research assistant** page where Claude answers questions from that data only.
@@ -50,7 +51,7 @@ Requires Python 3.11+ and a running PostgreSQL.
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # then put your Twelve Data key in .env
+cp .env.example .env        # optional: put a Twelve Data key in .env (otherwise Yahoo Finance is used)
 createdb marketmind
 createdb marketmind_test    # used by the tests
 ```
@@ -75,7 +76,7 @@ Load **SPY** prices too, so reactions can be compared with the market.
 ## Other markets
 
 ```bash
-python -m app.ingest --market UK --universe universe/uk_core.txt     # needs a Twelve Data Grow key
+python -m app.ingest --market UK --universe universe/uk_core.txt     # free, via Yahoo Finance
 python -m app.ingest --market IN --universe universe/in_core.txt
 python -m app.forecast backtest --market UK
 ```

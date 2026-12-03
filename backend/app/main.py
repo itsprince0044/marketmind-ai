@@ -18,7 +18,7 @@ from app.db import check_database, get_session, init_db
 from app.models import IngestionRun, Instrument, PriceBar
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
-from app.providers.twelvedata import TwelveDataProvider
+from app.providers.yahoo import market_provider
 from app.forecasting.service import latest_backtests, live_performance, stock_forecast
 from app.services.indicators import compute_indicators
 from app.markets import MARKETS, UNSUPPORTED
@@ -57,12 +57,9 @@ NewsCategory = StrEnum("NewsCategory", list(CATEGORIES))
 NewsLabel = Literal["bullish", "bearish", "uncertain"]
 
 
+@lru_cache
 def get_provider() -> MarketDataProvider | None:
-    """None when no API key is configured: stored data can still be served."""
-    try:
-        return TwelveDataProvider(get_settings().twelvedata_api_key)
-    except ProviderError:
-        return None
+    return market_provider(get_settings().twelvedata_api_key)
 
 
 @lru_cache  # one shared client: keeps the SEC ticker list cached and the rate limit global
@@ -93,7 +90,7 @@ def health() -> dict:
 def markets() -> dict:
     """Supported markets, plus requested ones that can't be supported yet and why."""
     return {"supported": [{"code": m.code, "name": m.name, "calendar": m.calendar, "index_proxy": m.index_proxy,
-                           "index_name": m.index_name, "data_plan": m.data_plan, "note": m.note}
+                           "index_name": m.index_name, "data_source": m.data_source, "note": m.note}
                           for m in MARKETS.values()],
             "unsupported": UNSUPPORTED}
 
@@ -107,7 +104,7 @@ def market_status(market: MarketCode = "US") -> dict:
     minute = pd.Timestamp(now).floor("min")
     out = {
         "market": market, "name": m.name, "calendar": m.calendar, "index_proxy": m.index_proxy,
-        "index_name": m.index_name, "data_plan": m.data_plan, "note": m.note,
+        "index_name": m.index_name, "data_source": m.data_source, "note": m.note,
         "exchange_timezone": str(cal.tz), "exchange_time": now.astimezone(cal.tz).isoformat(),
         "calendar_ends": cal.last_session.date(), "data_type": "end_of_day",
     }
@@ -119,6 +116,14 @@ def market_status(market: MarketCode = "US") -> dict:
         out |= {"is_open": None, "next_open": None, "next_close": None, "last_completed_session": None,
                 "calendar_warning": str(exc)}
     return out
+
+
+@app.get("/api/v1/market/summary")
+def market_summary_endpoint(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """Rule-based summary of the latest completed session: breadth, value flow, movers, attention, what to watch."""
+    from app.services.summary import market_summary
+
+    return market_summary(session, datetime.now(timezone.utc), market)
 
 
 @app.get("/api/v1/stocks")

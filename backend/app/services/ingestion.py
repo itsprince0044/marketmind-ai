@@ -53,6 +53,7 @@ def ingest_symbol(
     try:
         start = min(stored_close) if overlap else None
         raw = provider.daily_history(symbol, start, None, 5000, params)
+        run.provider = raw.source  # the router's actual pick
         bars, report = validate_daily_bars(raw.rows, calendar_code, now=now)
 
         # Split-adjusted history changes retroactively after a split; appending would mix price bases.

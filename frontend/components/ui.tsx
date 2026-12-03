@@ -42,7 +42,7 @@ export const COLUMNS: Record<string, Column> = {
   close: { key: "close", label: "Close", render: (r) => num(r.close) },
   change_pct: { key: "change_pct", label: "Chg %", render: (r) => <span className={tone(r.change_pct)}>{pct(r.change_pct)}</span> },
   volume: { key: "volume", label: "Volume", render: (r) => compact(r.volume) },
-  dollar_volume: { key: "dollar_volume", label: "$ Volume", render: (r) => compact(r.dollar_volume) },
+  dollar_volume: { key: "dollar_volume", label: "Value traded", render: (r) => compact(r.dollar_volume) },
   relative_volume: { key: "relative_volume", label: "Rel vol", render: (r) => (r.relative_volume == null ? "—" : `${num(r.relative_volume)}×`) },
   rsi_14: { key: "rsi_14", label: "RSI 14", render: (r) => num(r.rsi_14, 1) },
   macd_hist: { key: "macd_hist", label: "MACD hist", render: (r) => <span className={tone(r.macd_hist)}>{num(r.macd_hist)}</span> },

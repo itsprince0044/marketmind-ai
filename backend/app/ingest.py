@@ -20,7 +20,7 @@ from app.markets import MARKETS
 from app.db import get_engine, init_db
 from app.providers.base import ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
-from app.providers.twelvedata import TwelveDataProvider
+from app.providers.yahoo import market_provider
 from app.services.ingestion import ingest_symbol
 from app.services.news import ingest_news
 
@@ -49,7 +49,9 @@ def main() -> int:
             provider = SecEdgarProvider(get_settings().sec_user_agent)
             args.delay = 0  # the SEC provider throttles itself
         else:
-            provider = TwelveDataProvider(get_settings().twelvedata_api_key)
+            provider = market_provider(get_settings().twelvedata_api_key)
+            if provider.twelvedata is None or args.market != "US":
+                args.delay = min(args.delay, 1.0)  # Yahoo has no 8/min cap
     except ProviderError as exc:
         print(exc, file=sys.stderr)
         return 1

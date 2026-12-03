@@ -8,6 +8,7 @@ import { api, type Bar, type Daily, type NewsResponse, type StockForecast } from
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
+const SOURCES: Record<string, string> = { yahoo: "Yahoo Finance", twelvedata: "Twelve Data" };
 const RANGES = { "3M": 63, "6M": 126, "1Y": 252, "5Y": 1260, Max: 5000 } as const;
 type Range = keyof typeof RANGES;
 
@@ -32,9 +33,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
       <div className="space-y-3">
         <h1 className="text-xl font-semibold">{symbol}</h1>
         <Notice>{res.status === 404 ? `No ${MARKETS[market]} daily data found for ${symbol}.` : res.error}</Notice>
-        {market !== "US" && res.status !== 404 && (
-          <p className="text-xs text-muted">{MARKETS[market]} prices need a paid Twelve Data plan; the free key covers US stocks only.</p>
-        )}
+        {res.status === 404 && <p className="text-sm text-muted">Check the ticker, or switch market at the top (BP in the UK is a different listing from BP in the US).</p>}
       </div>
     );
   }
@@ -56,7 +55,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         <p className="text-xs text-muted sm:ml-auto sm:text-right">
           Close of {sessionDate(l.date)} · end-of-day, not live
           <br />
-          Source: {meta.source} · {meta.price_adjustment}-adjusted · times in {meta.exchange_timezone}
+          Source: {(meta.source && SOURCES[meta.source]) ?? meta.source} · {meta.price_adjustment}-adjusted · times in {meta.exchange_timezone}
         </p>
       </div>
 
@@ -89,7 +88,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         <PriceChart bars={bars} />
       </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Key statistics">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 p-3">
             <Stat label="Open" value={num(l.open)} />
@@ -104,6 +103,29 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
           {l.high_52w != null && l.low_52w != null && <RangeBar low={l.low_52w} high={l.high_52w} value={l.close} />}
         </Panel>
 
+        <Panel title="What the numbers say">
+          <ul className="space-y-1.5 p-3">
+            {readings(l).map((r) => <li key={r}>{r}</li>)}
+          </ul>
+          <p className="border-t border-line px-3 py-2 text-xs text-muted">
+            These describe what already happened, not what happens next.
+          </p>
+        </Panel>
+      </div>
+
+      <Suspense fallback={<Panel title="Next-session outlook"><p className="px-3 py-4 text-muted">Loading forecast…</p></Panel>}>
+        <StockForecastPanel symbol={meta.symbol} market={market} />
+      </Suspense>
+
+      <Suspense fallback={<Panel title="Company events (SEC filings)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
+        <StockNews symbol={meta.symbol} market={market} />
+      </Suspense>
+
+      <details className="group rounded-md border border-line bg-panel">
+        <summary className="cursor-pointer select-none px-3 py-2 text-sm text-muted hover:text-ink">
+          Technical details: indicators, recent sessions, data quality
+        </summary>
+      <div className="grid gap-4 border-t border-line p-3 lg:grid-cols-3 [&>*]:min-w-0">
         <Panel title="Indicators">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 p-3">
             <Stat label="RSI 14" value={num(l.rsi_14, 1)} />
@@ -117,17 +139,6 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
           </dl>
         </Panel>
 
-        <Panel title="Technical readings">
-          <ul className="space-y-1.5 p-3">
-            {readings(l).map((r) => <li key={r}>{r}</li>)}
-          </ul>
-          <p className="border-t border-line px-3 py-2 text-xs text-muted">
-            Facts computed from price and volume. They describe the past, not what happens next.
-          </p>
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Panel title="Recent sessions">
             <div className="overflow-x-auto">
@@ -171,14 +182,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
           </p>
         </Panel>
       </div>
-
-      <Suspense fallback={<Panel title="Next-session outlook"><p className="px-3 py-4 text-muted">Loading forecast…</p></Panel>}>
-        <StockForecastPanel symbol={meta.symbol} market={market} />
-      </Suspense>
-
-      <Suspense fallback={<Panel title="Company events (SEC filings)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
-        <StockNews symbol={meta.symbol} market={market} />
-      </Suspense>
+      </details>
     </div>
   );
 }
@@ -223,20 +227,20 @@ function readings(l: Bar): string[] {
   const out: string[] = [];
   for (const [key, label] of [["sma_20", "SMA 20"], ["sma_50", "SMA 50"], ["sma_200", "SMA 200"]] as const) {
     const sma = l[key];
-    if (sma != null) out.push(`Close is ${l.close >= sma ? "above" : "below"} its ${label} by ${num(Math.abs((l.close / sma - 1) * 100), 1)}%.`);
+    if (sma != null) out.push(`Price is ${num(Math.abs((l.close / sma - 1) * 100), 1)}% ${l.close >= sma ? "above" : "below"} its ${label.slice(4)}-day average (${label}).`);
   }
   if (l.rsi_14 != null) {
-    const zone = l.rsi_14 >= 70 ? "at or above 70, conventionally called overbought" : l.rsi_14 <= 30 ? "at or below 30, conventionally called oversold" : "between 30 and 70";
-    out.push(`RSI 14 is ${num(l.rsi_14, 1)}, ${zone}.`);
+    const zone = l.rsi_14 >= 70 ? "it has risen fast lately (70+ is usually called overbought)" : l.rsi_14 <= 30 ? "it has fallen fast lately (30 or less is usually called oversold)" : "momentum is neither stretched up nor down";
+    out.push(`Momentum (RSI) is ${num(l.rsi_14, 0)}: ${zone}.`);
   }
   if (l.macd != null && l.macd_signal != null) {
     const cross = l.macd_cross === 1 ? " It crossed above on this session." : l.macd_cross === -1 ? " It crossed below on this session." : "";
-    out.push(`MACD is ${l.macd >= l.macd_signal ? "above" : "below"} its signal line.${cross}`);
+    out.push(`Short-term trend (MACD) is ${l.macd >= l.macd_signal ? "pointing up" : "pointing down"}.${cross}`);
   }
   if (l.sma_50_200_cross === 1) out.push("SMA 50 crossed above SMA 200 on this session (golden cross).");
   if (l.sma_50_200_cross === -1) out.push("SMA 50 crossed below SMA 200 on this session (death cross).");
-  if (l.relative_volume != null) out.push(`Volume was ${num(l.relative_volume)}× its 20-session average.`);
-  if (l.pct_from_52w_high != null) out.push(`Close is ${num(Math.abs(l.pct_from_52w_high), 1)}% below the 52-week high.`);
+  if (l.relative_volume != null) out.push(`Trading was ${l.relative_volume >= 1.5 ? "busier than usual" : l.relative_volume <= 0.7 ? "quieter than usual" : "about normal"}: ${num(l.relative_volume)}× its 20-day average volume.`);
+  if (l.pct_from_52w_high != null) out.push(l.pct_from_52w_high === 0 ? "Price closed at a 52-week high." : `Price is ${num(Math.abs(l.pct_from_52w_high), 1)}% below its 52-week high.`);
   return out;
 }
 

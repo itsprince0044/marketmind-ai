@@ -21,7 +21,7 @@ MARKETS: dict[str, Market] = {
                  "Twelve Data (Yahoo Finance when no TWELVEDATA_API_KEY is set)"),
     "UK": Market("UK", "United Kingdom (London Stock Exchange)", "XLON", {"yahoo_suffix": ".L"},
                  "ISF", "iShares Core FTSE 100 ETF", "Yahoo Finance (free, unofficial)",
-                 "Most LSE prices are quoted in pence (GBp), not pounds; the currency shown is the provider's."),
+                 "Prices are in pounds (GBP); the LSE's pence quotes are converted on ingestion."),
     "IN": Market("IN", "India (NSE)", "XBOM", {"yahoo_suffix": ".NS"},
                  "NIFTYBEES", "Nippon India Nifty 50 BeES ETF", "Yahoo Finance (free, unofficial)",
                  "Trading days use the BSE calendar (exchange_calendars has no NSE calendar; the two exchanges "

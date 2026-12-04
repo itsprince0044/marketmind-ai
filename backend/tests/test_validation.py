@@ -59,3 +59,18 @@ def test_end_date_limits_staleness_check():
 def test_empty_is_stale():
     bars, report = validate_daily_bars([], now=AFTER_CLOSE_JUL10)
     assert bars == [] and report.is_stale
+
+
+def test_one_day_spike_that_reverts_is_rejected():
+    closes = [10.5, 10.6, 1.05, 10.7, 10.8, 16.5, 16.6]  # 3rd: 10x glitch that reverts; 6th: real jump that holds
+    rows = [row(d, o=c, h=c, l=c, c=c) for d, c in zip(SESSIONS, closes)]
+    bars, report = validate_daily_bars(rows, now=AFTER_CLOSE_JUL10)
+    assert [i.date for i in report.rejected] == ["2024-07-03"] and "bad print" in report.rejected[0].issue
+    assert report.missing_sessions == [date(2024, 7, 3)] and len(bars) == 6
+
+
+def test_multi_session_glitch_is_rejected():
+    closes = [10.5, 1.05, 1.06, 10.7, 10.8, 10.9, 11.0]  # two glitched sessions, then back to normal
+    rows = [row(d, o=c, h=c, l=c, c=c) for d, c in zip(SESSIONS, closes)]
+    bars, report = validate_daily_bars(rows, now=AFTER_CLOSE_JUL10)
+    assert [i.date for i in report.rejected] == ["2024-07-02", "2024-07-03"] and len(bars) == 5

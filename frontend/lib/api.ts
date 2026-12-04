@@ -1,6 +1,6 @@
 // Server-side client for the FastAPI backend. Only used in server components,
 // so the backend URL never reaches the browser.
-const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8010";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 

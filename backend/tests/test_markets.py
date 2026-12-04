@@ -147,3 +147,16 @@ def test_yahoo_unknown_symbol_is_404():
     with pytest.raises(ProviderError) as exc:
         yahoo.daily_history("NOPE", None, None, 5, {"yahoo_suffix": ".L"})
     assert exc.value.status_code == 404
+
+
+def test_yahoo_pence_converted_to_pounds():
+    import httpx
+    from app.providers.yahoo import YahooProvider
+    chart = {"chart": {"result": [{
+        "meta": {"currency": "GBp", "exchangeTimezoneName": "Europe/London"},
+        "timestamp": [1764666000],  # 2025-12-02 09:00 London
+        "indicators": {"quote": [{"open": [1000], "high": [1050], "low": [990], "close": [1020],
+                                  "volume": [500]}]}}], "error": None}}
+    yahoo = YahooProvider(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=chart)))
+    raw = yahoo.daily_history("LSEG", None, None, 5, {"yahoo_suffix": ".L"})
+    assert raw.currency == "GBP" and raw.rows[0]["close"] == 10.2 and raw.rows[0]["volume"] == 500

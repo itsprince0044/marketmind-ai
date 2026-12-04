@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ScanRow } from "@/lib/api";
 import { compact, num, pct, tone } from "@/lib/format";
-import { withMarket, type MarketCode } from "@/lib/market";
+import { CURRENCY, withMarket, type MarketCode } from "@/lib/market";
 
 export function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -36,13 +36,13 @@ export function Sparkline({ values, width = 120, height = 32 }: { values: number
   );
 }
 
-export type Column = { key: keyof ScanRow; label: string; render: (r: ScanRow) => React.ReactNode };
+export type Column = { key: keyof ScanRow; label: string; render: (r: ScanRow, market: MarketCode) => React.ReactNode };
 
 export const COLUMNS: Record<string, Column> = {
   close: { key: "close", label: "Close", render: (r) => num(r.close) },
   change_pct: { key: "change_pct", label: "Chg %", render: (r) => <span className={tone(r.change_pct)}>{pct(r.change_pct)}</span> },
   volume: { key: "volume", label: "Volume", render: (r) => compact(r.volume) },
-  dollar_volume: { key: "dollar_volume", label: "Value traded", render: (r) => compact(r.dollar_volume) },
+  dollar_volume: { key: "dollar_volume", label: "Value traded", render: (r, m) => (r.dollar_volume == null ? "—" : CURRENCY[m] + compact(r.dollar_volume)) },
   relative_volume: { key: "relative_volume", label: "Rel vol", render: (r) => (r.relative_volume == null ? "—" : `${num(r.relative_volume)}×`) },
   rsi_14: { key: "rsi_14", label: "RSI 14", render: (r) => num(r.rsi_14, 1) },
   macd_hist: { key: "macd_hist", label: "MACD hist", render: (r) => <span className={tone(r.macd_hist)}>{num(r.macd_hist)}</span> },
@@ -94,7 +94,7 @@ export function ScanTable({
                 {r.is_stale && <span className="ml-2 text-xs text-accent" title={`Last bar ${r.date}`}>stale</span>}
               </td>
               {columns.map((c) => (
-                <td key={c.key} className="num px-3 py-1.5 text-right whitespace-nowrap">{c.render(r)}</td>
+                <td key={c.key} className="num px-3 py-1.5 text-right whitespace-nowrap">{c.render(r, market)}</td>
               ))}
             </tr>
           ))}

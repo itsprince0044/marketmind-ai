@@ -8,6 +8,10 @@ import pandas as pd
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 
+SPIKE = 0.5  # one-session move that counts as a spike when it reverts (back within 20%)...
+SPIKE_SESSIONS = 5  # ...within this many sessions
+
+
 class DailyBar(BaseModel):
     date: date
     open: float = Field(gt=0)
@@ -99,7 +103,23 @@ def validate_daily_bars(
         else:
             bars_by_date[bar.date] = bar
 
-    bars = sorted(bars_by_date.values(), key=lambda b: b.date)
+    # A >50% move that is undone within a few sessions is a bad print (e.g. a 10x unit glitch), not a real price.
+    bars: list[DailyBar] = []
+    ordered = sorted(bars_by_date.values(), key=lambda b: b.date)
+    i = 0
+    while i < len(ordered):
+        bar, prev = ordered[i], (bars[-1] if bars else None)
+        back = prev and abs(bar.close / prev.close - 1) > SPIKE and next(
+            (j for j in range(i + 1, min(i + 1 + SPIKE_SESSIONS, len(ordered)))
+             if abs(ordered[j].close / prev.close - 1) < SPIKE / 2.5), None)
+        if not back:
+            bars.append(bar)
+            i += 1
+            continue
+        for b in ordered[i:back]:
+            rejected.append(DataIssue(date=str(b.date), issue=f"close {b.close:g} is {b.close / prev.close - 1:+.0%} "
+                                      f"from {prev.date} and reverts by {ordered[back].date}: bad print"))
+        i = back
 
     # The provider's bar for a session that hasn't closed yet is partial data; drop it.
     dropped = None

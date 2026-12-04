@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { MarketSummary as Summary, Move } from "@/lib/api";
 import { compact, pct, sessionDate, tone } from "@/lib/format";
-import { withMarket, type MarketCode } from "@/lib/market";
+import { CURRENCY, withMarket, type MarketCode } from "@/lib/market";
 
 const WATCH_LABELS: Record<string, string> = {
   near_52w_high: "near a 52-week high",
@@ -16,7 +16,7 @@ const WATCH_LABELS: Record<string, string> = {
 
 /** End-of-day market summary: the first thing a phone user sees on the dashboard. */
 export function MarketSummary({ s, market }: { s: Summary; market: MarketCode }) {
-  const money = (v: number) => `${market === "US" ? "$" : ""}${compact(v)}`;
+  const money = (v: number) => CURRENCY[market] + compact(v);
   const stock = (m: Move, extra: React.ReactNode) => (
     <Link key={m.symbol} href={withMarket(`/stock/${m.symbol}`, market)}
       className="flex justify-between py-1 hover:text-accent">

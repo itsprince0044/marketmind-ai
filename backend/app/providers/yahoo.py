@@ -52,17 +52,22 @@ class YahooProvider:
         meta = res.get("meta", {})
         tz = ZoneInfo(meta.get("exchangeTimezoneName") or "UTC")
         quote = (res.get("indicators", {}).get("quote") or [{}])[0]
+        # London quotes most stocks in pence (GBp); store pounds so price x volume is real money
+        currency = meta.get("currency")
+        divisor = 100 if currency == "GBp" else 1
+        currency = "GBP" if currency == "GBp" else currency
         rows = []
         for i, ts in enumerate(res.get("timestamp") or []):
             if quote.get("close", [None])[i] is None:  # Yahoo pads holidays/halts with nulls
                 continue
-            rows.append({"date": datetime.fromtimestamp(ts, tz).date().isoformat(),
-                         **{k: quote[k][i] for k in ("open", "high", "low", "close", "volume")}})
+            rows.append({"date": datetime.fromtimestamp(ts, tz).date().isoformat(), "volume": quote["volume"][i],
+                         **{k: quote[k][i] / divisor for k in ("open", "high", "low", "close")
+                            if quote[k][i] is not None}})
         return RawHistory(
             symbol=symbol,
             exchange=meta.get("fullExchangeName") or meta.get("exchangeName"),
             mic_code=None,
-            currency=meta.get("currency"),
+            currency=currency,
             exchange_timezone=meta.get("exchangeTimezoneName"),
             source=self.name,
             adjustment="splits",  # Yahoo's chart close is split-adjusted, not dividend-adjusted

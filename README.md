@@ -117,7 +117,7 @@ take the same command (`sh` with those two arguments) in their MCP config. The s
 ## Run the API
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8010  # 8010: keeps clear of other apps on 8000
 ```
 
 - `GET /health` — API and database status
@@ -141,7 +141,7 @@ uvicorn app.main:app --reload
   golden_cross death_cross bullish_momentum bearish_momentum high_volatility unusual_move`.
   Filters: `min_price max_price min_volume min_avg_volume min_relative_volume min_rsi max_rsi
   min_change_pct max_change_pct`; plus `sort`, `order=asc|desc`, `limit`, `include_stale`.
-- Interactive docs: http://127.0.0.1:8000/docs
+- Interactive docs: http://127.0.0.1:8010/docs
 
 With `TWELVEDATA_API_KEY=demo` only AAPL works.
 
@@ -155,8 +155,8 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-If port 8000 is already used on your machine, start the API with `--port 8010` and run the
-frontend with `BACKEND_URL=http://127.0.0.1:8010 npm run dev` (or put it in `frontend/.env.local`).
+The frontend expects the API on port 8010. To use another port, run it with
+`BACKEND_URL=http://127.0.0.1:<port> npm run dev` (or put it in `frontend/.env.local`).
 The frontend calls the API only from the server, so the backend address never reaches the browser.
 
 ## Test

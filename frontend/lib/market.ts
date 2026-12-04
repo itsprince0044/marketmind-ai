@@ -2,6 +2,9 @@
 export const MARKETS = { US: "US", UK: "UK", IN: "India" } as const;
 export type MarketCode = keyof typeof MARKETS;
 
+/** Currency of stored prices per market (the backend converts London pence to pounds). */
+export const CURRENCY: Record<MarketCode, string> = { US: "$", UK: "£", IN: "₹" };
+
 type SP = Record<string, string | string[] | undefined>;
 
 export function marketOf(sp: SP): MarketCode {

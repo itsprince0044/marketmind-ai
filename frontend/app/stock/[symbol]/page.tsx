@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { ForecastPanel } from "@/components/ForecastPanel";
+import { EventList, HeadlineList } from "@/components/Headlines";
 import { NewsList } from "@/components/NewsList";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Bar, type Daily, type NewsResponse, type StockForecast } from "@/lib/api";
+import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockForecast } from "@/lib/api";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
@@ -117,7 +118,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         <StockForecastPanel symbol={meta.symbol} market={market} />
       </Suspense>
 
-      <Suspense fallback={<Panel title="Company events (SEC filings)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
+      <Suspense fallback={<Panel title="Headlines"><p className="px-3 py-4 text-muted">Loading news…</p></Panel>}>
         <StockNews symbol={meta.symbol} market={market} />
       </Suspense>
 
@@ -193,21 +194,55 @@ async function StockForecastPanel({ symbol, market }: { symbol: string; market: 
 }
 
 async function StockNews({ symbol, market }: { symbol: string; market: MarketCode }) {
-  if (market !== "US") {
-    return (
-      <Panel title="Company events">
-        <p className="px-3 py-4 text-muted">
-          Company events come from SEC EDGAR, which covers US-listed companies only. No filings source is connected
-          for {MARKETS[market]} yet.
-        </p>
+  const q = `symbol=${encodeURIComponent(symbol)}${marketQuery(market)}`;
+  const [heads, cal] = await Promise.all([
+    api<HeadlinesResponse>(`/api/v1/headlines?limit=12&${q}`),
+    api<CalendarResponse>(`/api/v1/calendar?days_back=400&days_ahead=60&${q}`),
+  ]);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+      <Panel title="Headlines" right={<Link href={withMarket("/news", market)} className="text-xs text-muted hover:text-ink">All news →</Link>}>
+        {!heads.ok ? (
+          <div className="p-3"><Notice>{heads.error}</Notice></div>
+        ) : (
+          <>
+            {heads.data.refresh_error && (
+              <div className="p-3 pb-0"><Notice kind="warn">Couldn&apos;t check for new headlines: {heads.data.refresh_error}</Notice></div>
+            )}
+            <HeadlineList items={heads.data.items} market={market} showSymbol={false} empty={`No recent headlines for ${symbol}.`} />
+          </>
+        )}
       </Panel>
-    );
-  }
+      <Panel title="Earnings & dividends" right={<Link href={withMarket("/calendar", market)} className="text-xs text-muted hover:text-ink">Calendar →</Link>}>
+        {!cal.ok ? (
+          <div className="p-3"><Notice>{cal.error}</Notice></div>
+        ) : (
+          <>
+            <EventList market={market} showSymbol={false}
+              events={[...cal.data.events.filter((e) => e.date >= today), ...cal.data.events.filter((e) => e.date < today).reverse()]}
+              empty={`No earnings or dividend dates found for ${symbol}.`} />
+            <p className="border-t border-line px-3 py-2 text-xs text-muted">{cal.data.coverage}</p>
+          </>
+        )}
+      </Panel>
+      {market === "US" && (
+        <div className="lg:col-span-2">
+          <Suspense fallback={<Panel title="Company filings (SEC)"><p className="px-3 py-4 text-muted">Checking SEC EDGAR for new filings…</p></Panel>}>
+            <SecFilings symbol={symbol} />
+          </Suspense>
+        </div>
+      )}
+    </div>
+  );
+}
+
+async function SecFilings({ symbol }: { symbol: string }) {
   const res = await api<NewsResponse>(`/api/v1/stocks/${encodeURIComponent(symbol)}/news?limit=15`);
   return (
     <Panel
-      title="Company events (SEC filings)"
-      right={<Link href="/news" className="text-xs text-muted hover:text-ink">All events →</Link>}
+      title="Company filings (SEC)"
+      right={<Link href="/news?tab=filings" className="text-xs text-muted hover:text-ink">All filings →</Link>}
     >
       {!res.ok ? (
         <div className="p-3"><Notice>{res.error}</Notice></div>

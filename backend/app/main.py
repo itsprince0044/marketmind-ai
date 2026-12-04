@@ -1,7 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 from functools import lru_cache
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -22,6 +22,9 @@ from app.providers.yahoo import market_provider
 from app.forecasting.service import latest_backtests, live_performance, stock_forecast
 from app.services.indicators import compute_indicators
 from app.markets import MARKETS, UNSUPPORTED
+from app.providers.feeds import Feeds
+from app.services.feeds import (COVERAGE, NEWS_TTL, is_stale, last_refresh, list_events, list_headlines,
+                                refresh_headlines)
 from app.services.ingestion import ingest_symbol
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
@@ -301,6 +304,52 @@ def stock_news(
                 refresh_error = str(exc)
     items = list_news(session, now, symbol=symbol, category=category and category.value, label=label, limit=limit)
     return {"symbol": symbol, "source": "SEC EDGAR", "items": items, "refresh_error": refresh_error,
+            "disclaimer": DISCLAIMER}
+
+
+@lru_cache
+def get_feeds() -> Feeds:
+    return Feeds()
+
+
+@app.get("/api/v1/headlines")
+def headlines(
+    session: Annotated[Session, Depends(get_session)],
+    feeds: Annotated[Feeds, Depends(get_feeds)],
+    market: MarketCode = "US",
+    symbol: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    refresh: bool = True,
+) -> dict:
+    """News headlines, newest first: one stock's, or the whole market's (market-wide plus every stored stock).
+    Refreshes the requested feed first when it is over 15 minutes old; `python -m app.feeds` refreshes the rest."""
+    symbol, now, refresh_error = symbol and symbol.upper(), datetime.now(timezone.utc), None
+    scope = symbol or "_market"
+    if refresh and is_stale(session, market, scope, "headlines", now, NEWS_TTL):
+        try:
+            refresh_headlines(session, feeds, market, now, symbol or "")
+        except ProviderError as exc:
+            refresh_error = str(exc)
+    return {"market": market, "symbol": symbol, "items": list_headlines(session, market, symbol, limit),
+            "refreshed_at": last_refresh(session, market, scope, "headlines"), "refresh_error": refresh_error,
+            "note": "Headlines and links from public feeds (Yahoo Finance, Google News). MarketMind does not "
+                    "check or rate them. Not investment advice."}
+
+
+@app.get("/api/v1/calendar")
+def calendar(
+    session: Annotated[Session, Depends(get_session)],
+    market: MarketCode = "US",
+    symbol: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")] = None,
+    days_back: Annotated[int, Query(ge=0, le=730)] = 30,
+    days_ahead: Annotated[int, Query(ge=0, le=60)] = 21,
+) -> dict:
+    """Earnings and ex-dividend dates for stored stocks. Read-only: `python -m app.feeds` refreshes it."""
+    today = datetime.now(timezone.utc).date()
+    return {"market": market, "from": today - timedelta(days=days_back), "to": today + timedelta(days=days_ahead),
+            "events": list_events(session, market, today - timedelta(days=days_back),
+                                  today + timedelta(days=days_ahead), symbol and symbol.upper()),
+            "refreshed_at": last_refresh(session, market, "_calendar", "calendar"), "coverage": COVERAGE[market],
             "disclaimer": DISCLAIMER}
 
 

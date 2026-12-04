@@ -103,11 +103,29 @@ scripts/install_nightly.sh             # in backend/: runs `python -m app.foreca
 scripts/install_nightly.sh uninstall
 ```
 
-`nightly` loads prices, scores, then predicts, for each market (US, UK, India) that is due: its last
+`nightly` loads prices, scores, then predicts (and the same hourly job refreshes news and the calendar), for each market (US, UK, India) that is due: its last
 session closed at least an hour ago, the next has not opened, and no forecasts exist for it yet.
 Otherwise it logs why it skipped, so hourly runs cost nothing and it copes with sleep, time zones and
 daylight saving. The Mac must be awake at some point between a market's close and its next open.
 Log: `~/Library/Logs/marketmind-nightly.log`. Backtests are not scheduled; rerun them occasionally.
+
+## News and earnings / dividend calendar
+
+```bash
+python -m app.feeds            # stale feeds only: headlines older than 15 min, calendar older than 12 h
+python -m app.feeds --force    # everything (about 2.5 minutes for all three markets)
+```
+
+| | US | UK | India |
+|---|---|---|---|
+| Headlines (stock + market) | Yahoo Finance RSS | Yahoo Finance RSS | Google News search |
+| Upcoming earnings, ex-dividend dates | Nasdaq calendar | no free source | no free source |
+| Past ex-dividend dates (2 years) | Yahoo Finance | Yahoo Finance | Yahoo Finance |
+
+Only headline, publisher, time and link are stored, never article text. All of these are unofficial,
+unauthenticated endpoints: fine for personal research, replace with licensed feeds before serving others.
+`scripts/install_nightly.sh` runs `app.feeds` hourly after the forecasts. API: `GET /api/v1/headlines`,
+`GET /api/v1/calendar`.
 
 ## AI research (Claude + MCP)
 

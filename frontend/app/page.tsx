@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { MarketSummary } from "@/components/MarketSummary";
-import { NewsList } from "@/components/NewsList";
+import { EventList, HeadlineList } from "@/components/Headlines";
 import { COLUMNS, Notice, Panel, ScanTable, Sparkline } from "@/components/ui";
-import { api, type Daily, type MarketStatus, type MarketSummary as Summary, type NewsResponse, type Scan } from "@/lib/api";
+import { api, type Daily, type MarketStatus, type MarketSummary as Summary, type CalendarResponse, type HeadlinesResponse, type Scan } from "@/lib/api";
 import { exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
-import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
+import { marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -53,18 +53,14 @@ async function Market({ searchParams }: { searchParams: SP }) {
           </Suspense>
         ))}
       </div>
-      {market === "US" ? (
+      <div className="grid gap-4 lg:grid-cols-2">
         <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
-          <LatestEvents />
+          <LatestHeadlines market={market} />
         </Suspense>
-      ) : (
-        <Panel title="Company events">
-          <p className="px-3 py-4 text-muted">
-            Company events come from SEC EDGAR, which covers US-listed companies only. No filings source is
-            connected for {MARKETS[market]} yet.
-          </p>
-        </Panel>
-      )}
+        <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
+          <ComingUp market={market} />
+        </Suspense>
+      </div>
       <p className="text-xs text-muted">Prices: {s.data_source}. {s.note}</p>
     </div>
   );
@@ -75,14 +71,31 @@ async function SummarySection({ market }: { market: MarketCode }) {
   return res.ok ? <MarketSummary s={res.data} market={market} /> : <Notice>{res.error}</Notice>;
 }
 
-async function LatestEvents() {
-  const res = await api<NewsResponse>("/api/v1/news?limit=6");
+async function LatestHeadlines({ market }: { market: MarketCode }) {
+  const res = await api<HeadlinesResponse>(`/api/v1/headlines?limit=8${marketQuery(market)}`);
   return (
-    <Panel title="Latest company events (SEC filings)" right={<Link href="/news" className="text-xs text-muted hover:text-ink">All events →</Link>}>
+    <Panel title="Latest headlines" right={<Link href={withMarket("/news", market)} className="text-xs text-muted hover:text-ink">All news →</Link>}>
       {!res.ok ? (
         <div className="p-3"><Notice>{res.error}</Notice></div>
       ) : (
-        <NewsList items={res.data.items} empty={<>No stored events. Run <code>python -m app.ingest --news AAPL</code> in <code>backend/</code> (needs SEC_USER_AGENT).</>} />
+        <HeadlineList items={res.data.items} market={market} empty={<>No headlines yet. Run <code>python -m app.feeds</code> in <code>backend/</code>.</>} />
+      )}
+    </Panel>
+  );
+}
+
+async function ComingUp({ market }: { market: MarketCode }) {
+  const res = await api<CalendarResponse>(`/api/v1/calendar?days_back=0&days_ahead=14${marketQuery(market)}`);
+  return (
+    <Panel title="Coming up · next 14 days" right={<Link href={withMarket("/calendar", market)} className="text-xs text-muted hover:text-ink">Calendar →</Link>}>
+      {!res.ok ? (
+        <div className="p-3"><Notice>{res.error}</Notice></div>
+      ) : (
+        <>
+          <EventList events={res.data.events} market={market}
+            empty={market === "US" ? "No earnings or ex-dividend dates for tracked stocks in the next 14 days." : "No free source for upcoming earnings or dividend dates in this market."} />
+          <p className="border-t border-line px-3 py-2 text-xs text-muted">{res.data.coverage}</p>
+        </>
       )}
     </Panel>
   );

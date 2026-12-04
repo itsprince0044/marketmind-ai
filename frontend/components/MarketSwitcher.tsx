@@ -22,13 +22,13 @@ export function MarketSwitcher() {
   );
 }
 
-const NAV = [["/", "Dashboard"], ["/scanner", "Scanner"], ["/news", "News"], ["/accuracy", "Forecasts"], ["/assistant", "Assistant"]];
+const NAV = [["/", "Dashboard"], ["/scanner", "Scanner"], ["/news", "News"], ["/calendar", "Calendar"], ["/accuracy", "Forecasts"], ["/assistant", "Assistant"]];
 
 /** Main navigation; keeps the selected market across pages. */
 export function MainNav() {
   const market = marketOf(Object.fromEntries(useSearchParams()));
   return (
-    <nav className="flex gap-4 text-muted">
+    <nav className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
       {NAV.map(([href, label]) => (
         <Link key={href} href={market === "US" || href === "/assistant" ? href : `${href}?market=${market}`}
           className="hover:text-ink">{label}</Link>

@@ -13,6 +13,7 @@ from app.forecasting.evaluation import evaluate, price_range, verdict, walk_forw
 from app.forecasting.models import VERSIONS, Forecaster
 from app.models import CompanyProfile, Instrument, ModelRun, Prediction, PredictionOutcome, PriceBar
 from app.markets import MARKETS
+from app.services.feeds import COVERAGE, list_events
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
 
 log = logging.getLogger(__name__)
@@ -188,8 +189,8 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
                      for v, b in backtests.items()},
         "live_90d": {v: {"overall": m["overall"], "verdict": m["verdict"]}
                      for v, m in live_performance(session, now, 90, symbol, market).items()},
-        "upcoming_events": [],
-        "upcoming_events_note": "No earnings or economic calendar is connected, so scheduled events are not considered.",
+        "upcoming_events": list_events(session, market, now.date(), now.date() + timedelta(days=14), symbol),
+        "upcoming_events_note": f"{COVERAGE[market]} Shown for context only: the models do not use scheduled events.",
         "disclaimer": "Probabilities from a statistical model, not investment advice. Next-day stock direction is "
                       "close to random; check the out-of-sample record before giving any forecast weight.",
     }

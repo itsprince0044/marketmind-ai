@@ -21,3 +21,9 @@ export const exchangeTime = (iso: string, timeZone: string) =>
 export const sessionDate = (d: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" })
     .format(new Date(`${d}T00:00:00Z`));
+
+/** "5m ago", "3h ago", "2d ago" relative to render time */
+export const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+};

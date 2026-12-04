@@ -143,3 +143,36 @@ class PredictionOutcome(Base):
     actual_return_pct: Mapped[float] = mapped_column(Float)
     went_up: Mapped[bool]
     scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Headline(Base):
+    """A news headline from a public feed. Stores the title, publisher, time and link only, never article text."""
+
+    __tablename__ = "headlines"
+    __table_args__ = (UniqueConstraint("market", "symbol", "url"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    market: Mapped[str] = mapped_column(String(10), index=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)  # "" = market-wide news
+    title: Mapped[str] = mapped_column(String(500))
+    publisher: Mapped[str | None] = mapped_column(String(200))
+    url: Mapped[str] = mapped_column(String(1000))
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    source: Mapped[str] = mapped_column(String(30))  # yahoo_rss | google_news
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CorporateEvent(Base):
+    """A dated company event: an earnings report or an ex-dividend date (past or announced, never estimated)."""
+
+    __tablename__ = "corporate_events"
+    __table_args__ = (UniqueConstraint("instrument_id", "kind", "event_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # earnings | ex_dividend
+    event_date: Mapped[date] = mapped_column(Date, index=True)
+    amount: Mapped[float | None] = mapped_column(Float)  # dividend per share, in the instrument's currency
+    details: Mapped[dict] = mapped_column(JSON)  # timing, EPS forecast, payment date ... as the source gave them
+    source: Mapped[str] = mapped_column(String(30))  # nasdaq | yahoo
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

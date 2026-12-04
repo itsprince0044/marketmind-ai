@@ -224,7 +224,7 @@ export type StockForecast = {
   forecasts: Forecast[];
   backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string }>;
   live_90d: Record<string, { overall: Metrics | null; verdict: Verdict }>;
-  upcoming_events: unknown[];
+  upcoming_events: CorporateEvent[];
   upcoming_events_note: string;
   disclaimer: string;
 };
@@ -270,4 +270,18 @@ export type MarketSummary = {
     verdict: { reliable: boolean; reason: string };
   } | null;
   other_markets?: { market: string; name: string; index_proxy: string; change_pct: number | null; date: string | null }[];
+};
+
+export type Headline = {
+  id: number; symbol: string | null; title: string; publisher: string | null; url: string; published_at: string; source: string;
+};
+export type HeadlinesResponse = {
+  market: string; symbol: string | null; items: Headline[]; refreshed_at: string | null; refresh_error: string | null; note: string;
+};
+export type CorporateEvent = {
+  symbol: string; kind: "earnings" | "ex_dividend"; date: string; amount: number | null;
+  details: Record<string, string | null>; source: string; fetched_at: string;
+};
+export type CalendarResponse = {
+  market: string; from: string; to: string; events: CorporateEvent[]; refreshed_at: string | null; coverage: string; disclaimer: string;
 };

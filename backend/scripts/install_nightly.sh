@@ -1,7 +1,8 @@
 #!/bin/sh
-# Schedule `python -m app.forecast nightly` hourly with launchd (macOS). The command itself decides, per
-# market, whether it is due (session closed over an hour ago, next not yet open, no forecasts made), so
-# hourly runs are cheap and survive sleep, time zones and daylight saving.
+# Schedule, hourly with launchd (macOS):
+#   python -m app.forecast nightly   decides per market whether it is due (session closed over an hour ago,
+#                                    next not yet open, no forecasts made): cheap, survives sleep, time zones, DST
+#   python -m app.feeds              headlines (older than 15 min) and the earnings / dividend calendar (12 h)
 #   scripts/install_nightly.sh            install or update
 #   scripts/install_nightly.sh uninstall  remove
 set -eu
@@ -26,9 +27,10 @@ cat > "$PLIST" <<PLIST
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$BACKEND/.venv/bin/python</string><string>-m</string><string>app.forecast</string><string>nightly</string>
+    <string>/bin/sh</string><string>-c</string>
+    <string>cd "$BACKEND" &amp;&amp; .venv/bin/python -m app.forecast nightly; .venv/bin/python -m app.feeds</string>
   </array>
-  <key>WorkingDirectory</key><string>$BACKEND</string>
+  <key>WorkingDirectory</key><string>/</string><!-- the shell starts outside ~/Documents (macOS privacy), then cds -->
   <key>StartInterval</key><integer>3600</integer>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>$LOG</string>

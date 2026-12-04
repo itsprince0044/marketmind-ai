@@ -1,5 +1,7 @@
 """Stock scanner over stored daily bars: latest indicators per symbol, then signal + filters + sort."""
 
+import threading
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
@@ -8,7 +10,7 @@ import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Instrument, PriceBar
+from app.models import IngestionRun, Instrument, PriceBar
 from app.services.indicators import add_indicators, to_records
 from app.markets import MARKETS
 from app.services.validation import CalendarCoverageError, last_completed_session
@@ -87,10 +89,27 @@ FILTER_COLUMNS = {  # filter field -> (column, is_minimum)
 }
 
 
+_snapshots: dict[str, tuple[tuple, pd.DataFrame]] = {}  # market -> (version, snapshot)
+_locks = defaultdict(threading.Lock)
+
+
 def latest_snapshot(session: Session, market: str, now: datetime) -> pd.DataFrame:
-    """One row per symbol: its latest stored bar with indicators."""
-    # shortcut: recomputes indicators for every symbol per request (~5ms/symbol);
-    # cache the snapshot after each ingestion once the universe reaches thousands of symbols.
+    """One row per symbol: its latest stored bar with indicators. Cached until the next price ingestion
+    for the market (~5 ms per symbol to rebuild: 2.5 s for the S&P 500)."""
+    # shortcut: in-process cache; bars changed outside ingestion (manual SQL) need an API restart to show
+    version = session.execute(
+        select(IngestionRun.id, IngestionRun.finished_at).where(
+            IngestionRun.market == market, IngestionRun.mode.in_(("full", "incremental", "full_refetch")))
+        .order_by(IngestionRun.id.desc()).limit(1)).first()
+    version = tuple(version) if version else None
+    with _locks[market]:  # parallel dashboard requests wait for one rebuild instead of each doing it
+        hit = _snapshots.get(market)
+        if hit is None or hit[0] != version:
+            hit = _snapshots[market] = (version, _build_snapshot(session, market))
+    return hit[1].copy()
+
+
+def _build_snapshot(session: Session, market: str) -> pd.DataFrame:
     cols = [Instrument.symbol, Instrument.exchange, PriceBar.session_date, PriceBar.open, PriceBar.high,
             PriceBar.low, PriceBar.close, PriceBar.volume]
     # window is relative to each symbol's own latest bar, so very stale symbols still appear (flagged stale)

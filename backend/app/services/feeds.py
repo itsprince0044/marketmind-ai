@@ -26,6 +26,7 @@ from app.services.validation import get_calendar
 log = logging.getLogger(__name__)
 
 NEWS_TTL = timedelta(minutes=15)
+STOCK_NEWS_TTL = timedelta(hours=2)  # bulk refresh of every stock's feed: ~500 requests for the S&P 500
 CALENDAR_TTL = timedelta(hours=12)
 DAYS_AHEAD = 21  # upcoming window fetched from the Nasdaq calendar
 PAUSE = 0.3  # seconds between feed requests in bulk refreshes

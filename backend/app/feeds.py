@@ -1,6 +1,6 @@
 """Refresh headlines and the earnings / dividend calendar for every market.
 
-    python -m app.feeds                 # stale feeds only (news older than 15 min, calendar older than 12 h)
+    python -m app.feeds                 # stale feeds only (market news 15 min, stock news 2 h, calendar 12 h)
     python -m app.feeds --force         # everything
     python -m app.feeds --market UK
 
@@ -22,7 +22,7 @@ from app.markets import MARKETS
 from app.models import Instrument
 from app.providers.base import ProviderError
 from app.providers.feeds import Feeds
-from app.services.feeds import (CALENDAR_TTL, NEWS_TTL, PAUSE, is_stale, refresh_calendar,
+from app.services.feeds import (CALENDAR_TTL, NEWS_TTL, PAUSE, STOCK_NEWS_TTL, is_stale, refresh_calendar,
                                 refresh_headlines)
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,8 @@ def refresh_all(session: Session, feeds: Feeds, markets: list[str], force: bool 
         symbols = [""] + sorted(session.scalars(select(Instrument.symbol).where(Instrument.market == market)))
         new = 0
         for symbol in symbols:
-            if force or is_stale(session, market, symbol or "_market", "headlines", now, NEWS_TTL):
+            ttl = STOCK_NEWS_TTL if symbol else NEWS_TTL  # a stock page still refreshes its own feed after 15 min
+            if force or is_stale(session, market, symbol or "_market", "headlines", now, ttl):
                 time.sleep(PAUSE)
                 try:
                     new += refresh_headlines(session, feeds, market, now, symbol)

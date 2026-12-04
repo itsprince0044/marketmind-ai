@@ -1,22 +1,60 @@
 @import "tailwindcss";
 
+/* Theme tokens. Light (cream, gold, black) is the default; <html data-theme="dark"> switches. */
+:root {
+  --bg: #f6f4ef;
+  --panel: #fffdf8;
+  --raised: #efeadf;
+  --line: #e2dccf;
+  --ink: #14161b;
+  --muted: #6b6457;
+  --up: #1b8657;
+  --down: #c2392f;
+  --accent: #8f6611; /* gold dark enough for small text on cream (4.7:1) */
+  --brand: #b8861b; /* brighter gold for the logo and large shapes */
+  --on-accent: #fffdf8;
+  --grid: #ebe5d8;
+  --fan: 0.45; /* logo's forecast fan: needs more weight on cream */
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0a0d12;
+  --panel: #10141b;
+  --raised: #161b24;
+  --line: #222a36;
+  --ink: #dfe3ea;
+  --muted: #7c8696;
+  --up: #26b77a;
+  --down: #e5534b;
+  --accent: #d9a93f;
+  --brand: #d9a93f;
+  --on-accent: #0a0d12;
+  --grid: #1a212b;
+  --fan: 0.3;
+  color-scheme: dark;
+}
+
 @theme inline {
-  --color-bg: #0a0d12;
-  --color-panel: #10141b;
-  --color-raised: #161b24;
-  --color-line: #222a36;
-  --color-ink: #dfe3ea;
-  --color-muted: #7c8696;
-  --color-up: #26b77a;
-  --color-down: #e5534b;
-  --color-accent: #d9a93f;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-accent: var(--accent);
+  --color-brand: var(--brand);
+  --color-on-accent: var(--on-accent);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 body {
-  background: var(--color-bg);
-  color: var(--color-ink);
+  background: var(--bg);
+  color: var(--ink);
+  transition: background-color 0.2s, color 0.2s;
 }
 
 /* numbers line up in columns */
@@ -25,7 +63,24 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-input,
-select {
-  color-scheme: dark;
+/* ---------- landing page motion (all of it stops for prefers-reduced-motion) ---------- */
+@keyframes mm-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes mm-unfold { from { opacity: 0; transform: scale(0.15); } to { opacity: 1; transform: scale(1); } }
+@keyframes mm-pop { 0% { transform: scale(0); } 70% { transform: scale(1.35); } 100% { transform: scale(1); } }
+@keyframes mm-ring { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(3.2); } }
+@keyframes mm-breathe { 50% { opacity: 0.7; } }
+@keyframes mm-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes mm-marquee { to { transform: translateX(-50%); } }
+
+.mm-line { stroke-dasharray: 100; animation: mm-draw 1.4s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.mm-fan { transform-box: view-box; transform-origin: 21px 8px; animation: mm-unfold 0.9s 1.3s ease-out both, mm-breathe 4s 2.4s ease-in-out infinite; }
+.mm-dot { transform-box: fill-box; transform-origin: center; animation: mm-pop 0.5s 1.2s ease-out both; }
+.mm-ring { transform-box: fill-box; transform-origin: center; animation: mm-ring 2.4s 1.8s ease-out infinite; opacity: 0; }
+.mm-rise { animation: mm-rise 0.7s ease-out both; }
+.mm-marquee { animation: mm-marquee 60s linear infinite; }
+.mm-marquee:hover { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-line, .mm-fan, .mm-dot, .mm-rise, .mm-marquee { animation: none; }
+  .mm-ring { display: none; }
 }

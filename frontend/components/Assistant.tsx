@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { askAssistant, type AskState } from "@/app/assistant/actions";
+import { askAssistant, type AskState } from "@/app/(app)/assistant/actions";
 import { Notice, Panel } from "@/components/ui";
 import type { AssistantAnswer } from "@/lib/api";
 import { exchangeTime } from "@/lib/format";
@@ -23,7 +23,7 @@ export function Assistant() {
         />
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" disabled={pending}
-            className="rounded bg-accent px-4 py-1.5 font-medium text-bg disabled:opacity-60">
+            className="rounded bg-accent px-4 py-1.5 font-medium text-on-accent disabled:opacity-60">
             {pending ? "Researching…" : "Ask"}
           </button>
           <span className="text-xs text-muted">Try: {EXAMPLES.slice(1).join(" · ")}</span>

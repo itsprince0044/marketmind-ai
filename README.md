@@ -61,9 +61,11 @@ createdb marketmind_test    # used by the tests
 ```bash
 python -m app.ingest AAPL MSFT
 python -m app.ingest --universe universe/us_core.txt   # 25 symbols, ~3.5 min on the free tier
+python -m app.ingest --universe universe/us_sp500.txt  # full S&P 500 (505 incl. SPY, QQQ), ~15 min via Yahoo
 ```
 
-Run it once a day after the US close (16:00 New York) to keep data current.
+`universe/us_sp500.txt` is Wikipedia's constituent list as of 2026-12-04; membership changes a few times a
+year. Once loaded, the nightly job keeps every stored stock current (see Nightly schedule below).
 
 Company events need `SEC_USER_AGENT="Your Name you@email.com"` in `backend/.env` (an SEC rule):
 

@@ -3,6 +3,8 @@ import type { MarketSummary as Summary, Move } from "@/lib/api";
 import { compact, pct, sessionDate, tone } from "@/lib/format";
 import { CURRENCY, withMarket, type MarketCode } from "@/lib/market";
 
+const WATCH_MAX = 8; // the full S&P 500 can put 40+ names on one line; the scanner has the rest
+
 const WATCH_LABELS: Record<string, string> = {
   near_52w_high: "near a 52-week high",
   near_52w_low: "near a 52-week low",
@@ -98,7 +100,12 @@ export function MarketSummary({ s, market }: { s: Summary; market: MarketCode })
             <ul className="space-y-1.5 text-sm">
               {s.watch!.map((w) => (
                 <li key={w.signal}>
-                  <span className="text-ink">{w.symbols.join(", ")}</span>{" "}
+                  <span className="text-ink">{w.symbols.slice(0, WATCH_MAX).join(", ")}</span>
+                  {w.symbols.length > WATCH_MAX && (
+                    <Link href={withMarket(`/scanner?signal=${w.signal}`, market)} className="text-accent hover:underline">
+                      {" "}+{w.symbols.length - WATCH_MAX} more
+                    </Link>
+                  )}{" "}
                   <span className="text-muted">{WATCH_LABELS[w.signal] ?? w.description}</span>
                 </li>
               ))}

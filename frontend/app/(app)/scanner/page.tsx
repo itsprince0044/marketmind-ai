@@ -76,7 +76,7 @@ async function Scanner({ searchParams }: { searchParams: Promise<SP> }) {
           Include stocks with out-of-date data
         </label>
         <div className="flex gap-2">
-          <button type="submit" className="flex-1 rounded bg-accent px-3 py-1.5 font-medium text-bg hover:bg-accent/90">Scan</button>
+          <button type="submit" className="flex-1 rounded bg-accent px-3 py-1.5 font-medium text-on-accent hover:bg-accent/90">Scan</button>
           <a href={withMarket("/scanner", market)} className="rounded border border-line px-3 py-1.5 text-muted hover:text-ink">Reset</a>
         </div>
       </form>

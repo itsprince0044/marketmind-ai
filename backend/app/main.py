@@ -25,6 +25,7 @@ from app.markets import MARKETS, UNSUPPORTED
 from app.providers.feeds import Feeds
 from app.services.feeds import (COVERAGE, NEWS_TTL, is_stale, last_refresh, list_events, list_headlines,
                                 refresh_headlines)
+from app.services.auth import AuthError, login, logout, register, user_for_token
 from app.services.ingestion import ingest_symbol
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
@@ -46,11 +47,29 @@ async def lifespan(_: FastAPI):
     yield
 
 
+# Readable without signing in: what the landing page needs, plus sign-up and sign-in themselves.
+PUBLIC_PATHS = {"/health", "/api/v1/markets", "/api/v1/market/status", "/api/v1/market/summary",
+                "/api/v1/auth/register", "/api/v1/auth/login"}
+
+
+def require_user(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
+    """Every endpoint outside PUBLIC_PATHS needs `Authorization: Bearer <session token>`."""
+    if not get_settings().auth_required or request.url.path in PUBLIC_PATHS:
+        return
+    scheme, _, token = (request.headers.get("authorization") or "").partition(" ")
+    user = user_for_token(session, token if scheme.lower() == "bearer" else None, datetime.now(timezone.utc))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to use MarketMind",
+                            headers={"WWW-Authenticate": "Bearer"})
+    request.state.user, request.state.token = user, token
+
+
 app = FastAPI(
     title="MarketMind AI",
-    version="0.2.0",
-    description="Phase 2: stored US daily history, indicators and a stock scanner.",
+    version="0.3.0",
+    description="Market data, scanner, news, forecasts and research for US, UK and Indian stocks.",
     lifespan=lifespan,
+    dependencies=[Depends(require_user)],
 )
 
 MarketCode = Literal[tuple(MARKETS)]
@@ -87,6 +106,50 @@ def calendar_coverage(_: Request, exc: CalendarCoverageError) -> JSONResponse:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "database": check_database()}
+
+
+@app.exception_handler(AuthError)
+def auth_error(_: Request, exc: AuthError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+def _public_user(u) -> dict:
+    return {"id": u.id, "email": u.email, "name": u.name}
+
+
+@app.post("/api/v1/auth/register", status_code=201)
+def auth_register(
+    session: Annotated[Session, Depends(get_session)],
+    email: Annotated[str, Body(max_length=254)],
+    password: Annotated[str, Body(max_length=200)],
+    name: Annotated[str, Body(max_length=100)],
+) -> dict:
+    """Create an account. Sign in afterwards to get a session token."""
+    return _public_user(register(session, email, password, name))
+
+
+@app.post("/api/v1/auth/login")
+def auth_login(
+    session: Annotated[Session, Depends(get_session)],
+    email: Annotated[str, Body(max_length=254)],
+    password: Annotated[str, Body(max_length=200)],
+) -> dict:
+    """Returns a session token (shown once) for the `Authorization: Bearer` header, valid 30 days."""
+    token, user, expires = login(session, email, password, datetime.now(timezone.utc))
+    return {"token": token, "expires_at": expires.isoformat(), "user": _public_user(user)}
+
+
+@app.get("/api/v1/auth/me")
+def auth_me(request: Request) -> dict:
+    if not hasattr(request.state, "user"):  # only when AUTH_REQUIRED is off
+        raise HTTPException(status_code=401, detail="Not signed in")
+    return _public_user(request.state.user)
+
+
+@app.post("/api/v1/auth/logout", status_code=204)
+def auth_logout(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
+    if hasattr(request.state, "token"):
+        logout(session, request.state.token)
 
 
 @app.get("/api/v1/markets")

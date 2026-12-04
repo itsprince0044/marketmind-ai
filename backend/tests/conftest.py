@@ -3,6 +3,7 @@ import os
 # Must be set before app modules read settings. Tests never touch the main database.
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://localhost/marketmind_test")
 os.environ["TWELVEDATA_API_KEY"] = ""
+os.environ["AUTH_REQUIRED"] = "false"  # endpoint tests skip sign-in; test_auth turns it back on
 
 from datetime import datetime, timezone  # noqa: E402
 

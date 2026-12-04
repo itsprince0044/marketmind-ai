@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Link from "next/link";
-import { Suspense } from "react";
-import { MainNav, MarketSwitcher } from "@/components/MarketSwitcher";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -10,41 +7,20 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "MarketMind AI", template: "%s · MarketMind AI" },
-  description: "Market data, scanner and research with sourced, timestamped data.",
+  description: "The market, as it is: real prices, sourced news and honest odds for US, UK and Indian stocks.",
 };
+
+// Runs before first paint, so a dark-mode visitor never sees a flash of the light theme. Light is the default.
+const THEME_SCRIPT = `document.documentElement.dataset.theme=(document.cookie.match(/(?:^|; )mm_theme=(dark|light)/)||[])[1]||"light"`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans text-sm">
-        <header className="sticky top-0 z-10 border-b border-line bg-bg/95 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-            <Link href="/" className="font-semibold tracking-tight">
-              Market<span className="text-accent">Mind</span>
-            </Link>
-            <Suspense fallback={<nav className="h-5 w-72" />}>
-              <MainNav />
-              <MarketSwitcher />
-            </Suspense>
-            <form action="/search" className="ml-auto w-full sm:w-64">
-              <label htmlFor="q" className="sr-only">Search symbol</label>
-              <input
-                id="q"
-                name="q"
-                placeholder="Search symbol, e.g. AAPL"
-                autoComplete="off"
-                pattern="[A-Za-z0-9.\-]{1,10}"
-                title="Ticker symbol, up to 10 letters, digits, . or -"
-                className="w-full rounded border border-line bg-panel px-3 py-1.5 placeholder:text-muted focus:border-accent focus:outline-none"
-              />
-            </form>
-          </div>
-        </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
-        <footer className="border-t border-line px-4 py-4 text-center text-xs text-muted">
-          End-of-day market data (US, UK, India). For research only, not investment advice. Charts by TradingView Lightweight Charts.
-        </footer>
-      </body>
+    <html lang="en" data-theme="light" suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="min-h-full flex flex-col font-sans text-sm">{children}</body>
     </html>
   );
 }

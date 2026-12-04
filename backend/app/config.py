@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     database_url: str = "postgresql+psycopg://localhost/marketmind"
     log_level: str = "INFO"
+    auth_required: bool = True  # false only for tests and local scripts
 
 
 @lru_cache

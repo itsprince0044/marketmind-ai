@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from app.config import get_settings
+
 
 @dataclass(frozen=True)
 class Market:
@@ -18,7 +20,8 @@ class Market:
 MARKETS: dict[str, Market] = {
     "US": Market("US", "United States (NYSE / Nasdaq)", "XNYS", {"country": "United States"},
                  "SPY", "SPDR S&P 500 ETF",
-                 "Twelve Data (Yahoo Finance when no TWELVEDATA_API_KEY is set)"),
+                 # name the provider actually in use (market_provider picks Twelve Data only when a key is configured)
+                 "Twelve Data" if get_settings().twelvedata_api_key else "Yahoo Finance (free, unofficial)"),
     "UK": Market("UK", "United Kingdom (London Stock Exchange)", "XLON", {"yahoo_suffix": ".L"},
                  "ISF", "iShares Core FTSE 100 ETF", "Yahoo Finance (free, unofficial)",
                  "Prices are in pounds (GBP); the LSE's pence quotes are converted on ingestion."),

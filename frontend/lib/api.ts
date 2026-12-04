@@ -1,17 +1,25 @@
-// Server-side client for the FastAPI backend. Only used in server components,
-// so the backend URL never reaches the browser.
+// Server-side client for the FastAPI backend. Only used in server components and server actions,
+// so the backend URL and the session token never reach browser JavaScript.
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+
 const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8010";
+export const SESSION_COOKIE = "mm_session";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 export async function api<T>(path: string, init?: RequestInit): Promise<Result<T>> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   let res: Response;
   try {
-    res = await fetch(BASE + path, init);
+    res = await fetch(BASE + path, { ...init, headers });
   } catch {
     return { ok: false, status: 0, error: `Backend unreachable at ${BASE}. Is uvicorn running?` };
   }
   const body = await res.json().catch(() => null);
+  if (res.status === 401 && !path.startsWith("/api/v1/auth/")) redirect("/welcome"); // signed out or expired
   if (!res.ok) {
     const detail = body?.detail;
     const error = typeof detail === "string" ? detail : detail ? JSON.stringify(detail) : res.statusText;
@@ -254,6 +262,7 @@ export type MarketSummary = {
   market: string;
   session: string | null;
   headline: string;
+  data_source: string;
   stocks: number;
   stale_symbols: string[];
   calendar_warning: string | null;
@@ -285,3 +294,5 @@ export type CorporateEvent = {
 export type CalendarResponse = {
   market: string; from: string; to: string; events: CorporateEvent[]; refreshed_at: string | null; coverage: string; disclaimer: string;
 };
+
+export type User = { id: number; email: string; name: string };

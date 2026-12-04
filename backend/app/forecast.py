@@ -64,7 +64,9 @@ def nightly(session: Session, now: datetime) -> int:
             if reason := nightly_due(session, market, now):
                 log.info("%s: skip (%s)", market, reason)
                 continue
-            symbols = read_universe(UNIVERSE / f"{market.lower()}_core.txt")
+            # every stock already stored (e.g. a loaded S&P 500), plus the core list for a fresh database
+            stored = session.scalars(select(Instrument.symbol).where(Instrument.market == market)).all()
+            symbols = sorted(set(stored) | set(read_universe(UNIVERSE / f"{market.lower()}_core.txt")))
             delay = 8.0 if market == "US" and provider.twelvedata else 1.0  # Twelve Data free tier: 8/min
             failed = []
             for i, symbol in enumerate(symbols):

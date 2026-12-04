@@ -1,18 +1,36 @@
 "use client";
 
 import { CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries, type UTCTimestamp } from "lightweight-charts";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Bar } from "@/lib/api";
 
-const C = { up: "#26b77a", down: "#e5534b", grid: "#1a212b", text: "#7c8696", sma20: "#5b9df0", sma50: "#d9a93f", sma200: "#b48ae8" };
+const SMA = { sma20: "#4f8fe0", sma200: "#a77de0" }; // SMA 50 uses the theme's gold
+
+/** Canvas charts can't use CSS classes: read the theme tokens, and re-read when <html data-theme> changes. */
+function useThemeColors() {
+  const [theme, setTheme] = useState<string | undefined>();
+  useEffect(() => {
+    const html = document.documentElement;
+    const read = () => setTheme(html.dataset.theme ?? "light");
+    read();
+    const obs = new MutationObserver(read);
+    obs.observe(html, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+  if (!theme) return null;
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(name).trim();
+  return { up: v("--up"), down: v("--down"), grid: v("--grid"), text: v("--muted"), sma50: v("--brand"), ...SMA, theme };
+}
 
 const time = (d: string) => (Date.parse(`${d}T00:00:00Z`) / 1000) as UTCTimestamp;
 
 export default function PriceChart({ bars }: { bars: Bar[] }) {
   const ref = useRef<HTMLDivElement>(null);
+  const C = useThemeColors();
 
   useEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current || !C) return;
     const chart = createChart(ref.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: C.text, fontFamily: "var(--font-geist-mono)" },
@@ -39,14 +57,14 @@ export default function PriceChart({ bars }: { bars: Bar[] }) {
 
     chart.timeScale().fitContent();
     return () => chart.remove();
-  }, [bars]);
+  }, [bars, C?.theme]); // eslint-disable-line react-hooks/exhaustive-deps -- C changes only with the theme
 
   return (
     <div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 pt-2 text-xs text-muted">
-        <Legend color={C.sma20} label="SMA 20" />
-        <Legend color={C.sma50} label="SMA 50" />
-        <Legend color={C.sma200} label="SMA 200" />
+        <Legend color={SMA.sma20} label="SMA 20" />
+        <Legend color="var(--brand)" label="SMA 50" />
+        <Legend color={SMA.sma200} label="SMA 200" />
         <span className="ml-auto whitespace-nowrap">Lower pane: volume</span>
       </div>
       <div ref={ref} className="h-[420px] w-full" role="img" aria-label="Daily candlestick price chart with moving averages and volume" />

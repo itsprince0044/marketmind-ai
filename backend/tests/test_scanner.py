@@ -69,3 +69,13 @@ def test_include_stale(universe):
 def test_empty_database(db):
     res = scan(db, AFTER_LAST_CLOSE, signal="gainers")
     assert res["results"] == [] and res["symbols_scanned"] == 0
+
+
+def test_snapshot_cache_refreshes_after_ingestion(db):
+    from app.services.scanner import latest_snapshot
+    provider = FakeProvider({"AAA": make_rows([10.0] * 30), "BBB": make_rows([20.0] * 30)})
+    ingest_symbol(db, provider, "AAA", "US", AFTER_LAST_CLOSE)
+    assert list(latest_snapshot(db, "US", AFTER_LAST_CLOSE)["symbol"]) == ["AAA"]
+    assert list(latest_snapshot(db, "US", AFTER_LAST_CLOSE)["symbol"]) == ["AAA"]  # cached
+    ingest_symbol(db, provider, "BBB", "US", AFTER_LAST_CLOSE)
+    assert list(latest_snapshot(db, "US", AFTER_LAST_CLOSE)["symbol"]) == ["AAA", "BBB"]

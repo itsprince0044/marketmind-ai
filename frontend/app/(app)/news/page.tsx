@@ -89,7 +89,7 @@ async function Feed({ searchParams }: { searchParams: SP }) {
         <Select name="category" label="Category" value={params.get("category")}
           options={categories.ok ? Object.keys(categories.data) : []} />
         <Select name="label" label="Assessment" value={params.get("label")} options={LABELS} />
-        <button type="submit" className="rounded bg-accent px-3 py-1.5 font-medium text-bg hover:bg-accent/90">Filter</button>
+        <button type="submit" className="rounded bg-accent px-3 py-1.5 font-medium text-on-accent hover:bg-accent/90">Filter</button>
         <a href="/news?tab=filings" className="rounded border border-line px-3 py-1.5 text-muted hover:text-ink">Reset</a>
       </form>
       {!feed.ok ? (

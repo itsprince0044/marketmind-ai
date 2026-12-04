@@ -25,6 +25,11 @@ from app.services.ingestion import ingest_symbol
 from app.services.news import ingest_news
 
 
+def read_universe(path: Path) -> list[str]:
+    """One symbol per line; '#' starts a comment."""
+    return [s for line in path.read_text().splitlines() if (s := line.split("#")[0].strip())]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Ingest daily bars into the database")
     parser.add_argument("symbols", nargs="*")
@@ -37,10 +42,7 @@ def main() -> int:
         parser.error("SEC filings cover US-listed companies only")
     logging.basicConfig(level=get_settings().log_level, format="%(levelname)s %(message)s")
 
-    symbols = list(args.symbols)
-    if args.universe:
-        lines = args.universe.read_text().splitlines()
-        symbols += [s.split("#")[0].strip() for s in lines if s.split("#")[0].strip()]
+    symbols = list(args.symbols) + (read_universe(args.universe) if args.universe else [])
     if not symbols:
         parser.error("give symbols or --universe")
 

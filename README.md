@@ -96,6 +96,19 @@ python -m app.forecast predict    # daily after the close, before the next open:
 
 `predict` refuses to run once the target session has opened. Forecasts are never created by the web app.
 
+### Nightly schedule (macOS)
+
+```bash
+scripts/install_nightly.sh             # in backend/: runs `python -m app.forecast nightly` every hour
+scripts/install_nightly.sh uninstall
+```
+
+`nightly` loads prices, scores, then predicts, for each market (US, UK, India) that is due: its last
+session closed at least an hour ago, the next has not opened, and no forecasts exist for it yet.
+Otherwise it logs why it skipped, so hourly runs cost nothing and it copes with sleep, time zones and
+daylight saving. The Mac must be awake at some point between a market's close and its next open.
+Log: `~/Library/Logs/marketmind-nightly.log`. Backtests are not scheduled; rerun them occasionally.
+
 ## AI research (Claude + MCP)
 
 **Research assistant** (web app → Assistant): set `ANTHROPIC_API_KEY` in `backend/.env` and restart

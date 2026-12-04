@@ -54,3 +54,43 @@ def test_bad_input_and_password_throttle(client):
 def test_password_hash_is_salted():
     a, b = auth.hash_password(PASSWORD), auth.hash_password(PASSWORD)
     assert a != b and auth.check_password(PASSWORD, a) and not auth.check_password("other", a)
+
+
+def test_admin_only_via_cli(client, db, monkeypatch):
+    from app import admin as admin_cli
+    from app.models import Admin
+
+    client.post("/api/v1/auth/register", json={"email": "ana@example.com", "password": PASSWORD, "name": "Ana"})
+    headers = {"Authorization": f"Bearer {sign_in(client).json()['token']}"}
+    assert client.get("/api/v1/auth/me", headers=headers).json()["is_admin"] is False
+    assert client.get("/api/v1/admin/overview", headers=headers).status_code == 403  # normal user
+    assert client.get("/api/v1/admin/overview").status_code == 401  # nobody
+
+    monkeypatch.setattr(admin_cli, "init_db", lambda: None)
+    monkeypatch.setattr(admin_cli, "get_engine", lambda: db.get_bind())
+    assert admin_cli.main(["promote", "--email", "ANA@example.com"]) == 0
+    db.expire_all()
+    assert db.get(Admin, 1) is not None
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401  # promotion signs out old sessions
+
+    headers = {"Authorization": f"Bearer {sign_in(client).json()['token']}"}
+    assert client.get("/api/v1/auth/me", headers=headers).json()["is_admin"] is True
+    body = client.get("/api/v1/admin/overview", headers=headers).json()
+    assert body["users"][0]["email"] == "ana@example.com" and body["users"][0]["is_admin"] is True
+    assert {p["market"] for p in body["pipeline"]} == {"US", "UK", "IN"}
+    assert "password" not in str(body)
+
+    assert admin_cli.main(["revoke", "--email", "ana@example.com"]) == 0
+    assert client.get("/api/v1/admin/overview", headers=headers).status_code == 401  # revoke signs out too
+
+
+def test_admin_create_prompts_for_hidden_password(db, monkeypatch, capsys):
+    from app import admin as admin_cli
+
+    monkeypatch.setattr(admin_cli, "init_db", lambda: None)
+    monkeypatch.setattr(admin_cli, "get_engine", lambda: db.get_bind())
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: PASSWORD)
+    assert admin_cli.main(["create", "--email", "root@example.com", "--name", "Root"]) == 0
+    assert "Created super admin root@example.com" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="already exists"):
+        admin_cli.main(["create", "--email", "root@example.com", "--name", "Root"])

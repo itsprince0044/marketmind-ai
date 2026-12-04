@@ -295,4 +295,10 @@ export type CalendarResponse = {
   market: string; from: string; to: string; events: CorporateEvent[]; refreshed_at: string | null; coverage: string; disclaimer: string;
 };
 
-export type User = { id: number; email: string; name: string };
+export type User = { id: number; email: string; name: string; is_admin?: boolean };
+export type AdminOverview = {
+  users: { id: number; email: string; name: string; created_at: string; is_admin: boolean; live_sessions: number }[];
+  pipeline: { market: string; instruments: number; last_ok_at: string | null; errors_24h: number;
+    recent_errors: { symbol: string; at: string; report: unknown }[] }[];
+  as_of: string;
+};

@@ -39,6 +39,9 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
                 title="Ticker symbol, up to 10 letters, digits, . or -"
                 className="w-full rounded border border-line bg-panel px-3 py-1.5 placeholder:text-muted focus:border-accent focus:outline-none" />
             </form>
+            {me.data.is_admin && (
+              <Link href="/admin" className="rounded border border-accent/50 px-2.5 py-1.5 text-xs text-accent hover:bg-accent/10">Admin</Link>
+            )}
             <ThemeToggle />
             <form action={signOut}>
               <button type="submit" title={`Signed in as ${me.data.email}`}

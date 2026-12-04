@@ -192,6 +192,21 @@ The frontend expects the API on port 8010. To use another port, run it with
 `BACKEND_URL=http://127.0.0.1:<port> npm run dev` (or put it in `frontend/.env.local`).
 The frontend calls the API only from the server, so the backend address never reaches the browser.
 
+## Super admin
+
+Admins can't be created from the website. Only someone with a shell on the server can make one:
+
+```bash
+cd backend
+python -m app.admin create --email you@example.com --name "Your Name"   # asks for the password, hidden
+python -m app.admin promote --email existing@example.com                 # make an existing account admin
+python -m app.admin revoke --email someone@example.com
+python -m app.admin list
+```
+
+Granting or revoking signs that account out everywhere. Admins get an **Admin** link in the header
+(`/admin`): every account, and each market's data-pipeline health. Everyone else gets a 404 there.
+
 ## Test
 
 ```bash

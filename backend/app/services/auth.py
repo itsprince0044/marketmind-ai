@@ -17,7 +17,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import User, UserSession
+from app.models import Admin, User, UserSession
 
 SESSION_DAYS = 30
 MIN_PASSWORD = 10
@@ -117,3 +117,7 @@ def user_for_token(session: Session, token: str | None, now: datetime) -> User |
 def logout(session: Session, token: str) -> None:
     session.execute(delete(UserSession).where(UserSession.token_hash == _token_hash(token)))
     session.commit()
+
+
+def is_admin(session: Session, user: User) -> bool:
+    return session.get(Admin, user.id) is not None

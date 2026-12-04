@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import check_database, get_session, init_db
-from app.models import IngestionRun, Instrument, PriceBar
+from app.models import Admin, IngestionRun, Instrument, PriceBar, User, UserSession
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.yahoo import market_provider
@@ -25,7 +25,7 @@ from app.markets import MARKETS, UNSUPPORTED
 from app.providers.feeds import Feeds
 from app.services.feeds import (COVERAGE, NEWS_TTL, is_stale, last_refresh, list_events, list_headlines,
                                 refresh_headlines)
-from app.services.auth import AuthError, login, logout, register, user_for_token
+from app.services.auth import AuthError, is_admin, login, logout, register, user_for_token
 from app.services.ingestion import ingest_symbol
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
@@ -62,6 +62,15 @@ def require_user(request: Request, session: Annotated[Session, Depends(get_sessi
         raise HTTPException(status_code=401, detail="Sign in to use MarketMind",
                             headers={"WWW-Authenticate": "Bearer"})
     request.state.user, request.state.token = user, token
+
+
+def require_admin(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
+    """Super-admin only. Always needs a real signed-in admin, even when AUTH_REQUIRED is off."""
+    user = getattr(request.state, "user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to use MarketMind")
+    if not is_admin(session, user):
+        raise HTTPException(status_code=403, detail="Admins only")
 
 
 app = FastAPI(
@@ -140,10 +149,39 @@ def auth_login(
 
 
 @app.get("/api/v1/auth/me")
-def auth_me(request: Request) -> dict:
+def auth_me(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict:
     if not hasattr(request.state, "user"):  # only when AUTH_REQUIRED is off
         raise HTTPException(status_code=401, detail="Not signed in")
-    return _public_user(request.state.user)
+    return {**_public_user(request.state.user), "is_admin": is_admin(session, request.state.user)}
+
+
+@app.get("/api/v1/admin/overview", dependencies=[Depends(require_admin)])
+def admin_overview(session: Annotated[Session, Depends(get_session)]) -> dict:
+    """Super-admin view: every account, and the health of each market's data pipeline."""
+    now = datetime.now(timezone.utc)
+    live = (select(UserSession.user_id, func.count().label("n")).where(UserSession.expires_at > now)
+            .group_by(UserSession.user_id).subquery())
+    users = session.execute(
+        select(User.id, User.email, User.name, User.created_at, Admin.user_id.is_not(None), func.coalesce(live.c.n, 0))
+        .outerjoin(Admin, Admin.user_id == User.id).outerjoin(live, live.c.user_id == User.id)
+        .order_by(User.created_at.desc())).all()
+    pipeline = []
+    for code in MARKETS:
+        runs = select(IngestionRun).where(IngestionRun.market == code)
+        last_ok = session.scalar(runs.where(IngestionRun.status == "ok").order_by(IngestionRun.id.desc()).limit(1))
+        errors = session.scalars(runs.where(IngestionRun.status == "error",
+                                            IngestionRun.finished_at > now - timedelta(days=1))
+                                 .order_by(IngestionRun.id.desc())).all()
+        pipeline.append({
+            "market": code,
+            "instruments": session.scalar(select(func.count()).select_from(Instrument).where(Instrument.market == code)),
+            "last_ok_at": last_ok.finished_at.isoformat() if last_ok else None,
+            "errors_24h": len(errors),
+            "recent_errors": [{"symbol": r.symbol, "at": r.finished_at.isoformat(), "report": r.report} for r in errors[:5]],
+        })
+    return {"users": [{"id": i, "email": e, "name": n, "created_at": c.isoformat(), "is_admin": a, "live_sessions": k}
+                      for i, e, n, c, a, k in users],
+            "pipeline": pipeline, "as_of": now.isoformat()}
 
 
 @app.post("/api/v1/auth/logout", status_code=204)

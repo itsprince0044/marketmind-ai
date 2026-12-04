@@ -208,3 +208,53 @@ class Admin(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AdminTotp(Base):
+    """Authenticator-app secret for an admin's second sign-in step (RFC 6238 codes).
+
+    Stored as-is because the server must recompute codes from it; it lives apart from password hashes
+    and is only written by the server-side CLI."""
+
+    __tablename__ = "admin_totp"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    secret: Mapped[str] = mapped_column(String(64))  # base32
+    last_step: Mapped[int] = mapped_column(BigInteger, default=0)  # newest 30-second step used; blocks code replay
+
+
+class SuperAdmin(Base):
+    """Owner-level admin that signs in with the password alone (no authenticator step).
+
+    Granted only by the server-side CLI (`python -m app.admin create|promote --super`). Ordinary admins
+    (the `admins` table) always need the authenticator code."""
+
+    __tablename__ = "super_admins"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ForwardPick(Base):
+    """Silent forward test: one stock on a model's weekly list, frozen before the outcome is known.
+
+    Written once per week after the last session's close, scored HORIZON sessions later. Never shown to
+    users; see app.studies.forward for the pass rule fixed before the first pick."""
+
+    __tablename__ = "forward_picks"
+    __table_args__ = (UniqueConstraint("model_version", "as_of", "symbol"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_version: Mapped[str] = mapped_column(String(40))
+    as_of: Mapped[date] = mapped_column(Date, index=True)  # the session whose close the pick is made after
+    symbol: Mapped[str] = mapped_column(String(20))
+    rank: Mapped[int]  # 1 = weakest outlook
+    p: Mapped[float]  # model's probability of beating SPY over the next week
+    entry_close: Mapped[float]
+    spy_entry_close: Mapped[float]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    exit_date: Mapped[date | None] = mapped_column(Date)
+    exit_close: Mapped[float | None]
+    spy_exit_close: Mapped[float | None]
+    excess_pct: Mapped[float | None]  # stock return minus SPY return over the week, in %
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

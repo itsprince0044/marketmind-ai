@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AuthForm } from "@/components/AuthForm";
 import { HeroMark } from "@/components/HeroMark";
+import { RisingChart } from "@/components/RisingChart";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { api, type MarketSummary, type Move, type User } from "@/lib/api";
 import { pct, sessionDate } from "@/lib/format";
@@ -21,6 +22,7 @@ export default function Welcome() {
       <Suspense fallback={null}><RedirectIfSignedIn /></Suspense>
       {/* faint dot grid: the "chart paper" the brand draws on */}
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(var(--line)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" />
+      <RisingChart />
 
       <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5">
         <span className="flex items-center gap-2 text-base font-semibold tracking-tight">

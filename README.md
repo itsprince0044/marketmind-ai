@@ -200,11 +200,16 @@ Admins can't be created from the website. Only someone with a shell on the serve
 cd backend
 python -m app.admin create --email you@example.com --name "Your Name"   # asks for the password, hidden
 python -m app.admin promote --email existing@example.com                 # make an existing account admin
+python -m app.admin reset-2fa --email you@example.com                    # lost phone: pair a new authenticator
 python -m app.admin revoke --email someone@example.com
 python -m app.admin list
 ```
 
-Granting or revoking signs that account out everywhere. Admins get an **Admin** link in the header
+Admins sign in with two steps: password, then the 6-digit code from an authenticator app (Google
+Authenticator, Microsoft Authenticator, 1Password, Authy...). `create` and `promote` print a setup key to
+add to the app and only grant admin once the app's first code checks out; an admin without an
+authenticator has no admin rights. Wrong codes count toward the same 15-minute lockout as wrong passwords.
+Granting, resetting or revoking signs that account out everywhere. Admins get an **Admin** link in the header
 (`/admin`): every account, and each market's data-pipeline health. Everyone else gets a 404 there.
 
 ## Test

@@ -78,9 +78,10 @@ body {
 .mm-ring { transform-box: fill-box; transform-origin: center; animation: mm-ring 2.4s 1.8s ease-out infinite; opacity: 0; }
 .mm-rise { animation: mm-rise 0.7s ease-out both; }
 .mm-marquee { animation: mm-marquee 60s linear infinite; }
+.mm-trace { stroke-dasharray: 100; animation: mm-draw 2.6s cubic-bezier(0.65, 0, 0.35, 1) both; }
 .mm-marquee:hover { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
-  .mm-line, .mm-fan, .mm-dot, .mm-rise, .mm-marquee { animation: none; }
-  .mm-ring { display: none; }
+  .mm-line, .mm-fan, .mm-dot, .mm-rise, .mm-marquee, .mm-trace { animation: none; }
+  .mm-ring, .mm-runner { display: none; }
 }

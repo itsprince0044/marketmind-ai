@@ -3,6 +3,7 @@
 #   python -m app.forecast nightly   decides per market whether it is due (session closed over an hour ago,
 #                                    next not yet open, no forecasts made): cheap, survives sleep, time zones, DST
 #   python -m app.feeds              headlines (older than 15 min) and the earnings / dividend calendar (12 h)
+#   python -m app.studies.forward run  silent forward test: weekly avoid list after Friday's close, scored a week later
 #   scripts/install_nightly.sh            install or update
 #   scripts/install_nightly.sh uninstall  remove
 set -eu
@@ -28,7 +29,7 @@ cat > "$PLIST" <<PLIST
   <key>ProgramArguments</key>
   <array>
     <string>/bin/sh</string><string>-c</string>
-    <string>cd "$BACKEND" &amp;&amp; .venv/bin/python -m app.forecast nightly; .venv/bin/python -m app.feeds</string>
+    <string>cd "$BACKEND" &amp;&amp; .venv/bin/python -m app.forecast nightly; .venv/bin/python -m app.feeds; .venv/bin/python -m app.studies.forward run</string>
   </array>
   <key>WorkingDirectory</key><string>/</string><!-- the shell starts outside ~/Documents (macOS privacy), then cds -->
   <key>StartInterval</key><integer>3600</integer>

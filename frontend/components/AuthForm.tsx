@@ -12,6 +12,7 @@ export function AuthForm() {
   const up = mode === "up";
   const state = up ? upState : inState;
   const pending = up ? upPending : inPending;
+  const codeStep = !up && inState?.needCode;
 
   return (
     <div className="rounded-xl border border-line bg-panel p-5 shadow-[0_1px_0_var(--line),0_12px_40px_-20px_rgba(0,0,0,0.25)] sm:p-6">
@@ -24,6 +25,24 @@ export function AuthForm() {
         ))}
       </div>
 
+      {codeStep ? (
+        <form key="code" action={inAction} className="space-y-3">
+          <input type="hidden" name="email" value={inState.email} />
+          <p className="text-sm text-muted">
+            Step 2 of 2 for <span className="text-ink">{inState.email}</span>: enter the 6-digit code from your authenticator app.
+          </p>
+          <Field label="Authentication code" htmlFor="code">
+            <input id="code" name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code"
+              pattern="[0-9 ]{6,7}" maxLength={7} placeholder="123 456" className={`${field} num tracking-widest`} />
+          </Field>
+          {inState.error && <p role="alert" className="rounded-md border border-down/40 bg-down/10 px-3 py-2 text-sm text-down">{inState.error}</p>}
+          <button type="submit" disabled={inPending}
+            className="w-full rounded-md bg-accent px-4 py-2.5 font-medium text-on-accent transition hover:opacity-90 disabled:opacity-60">
+            {inPending ? "Checking…" : "Verify and sign in"}
+          </button>
+          <p className="text-center text-xs text-muted">The code changes every 30 seconds. The sign-in expires after 5 minutes.</p>
+        </form>
+      ) : (
       <form key={mode} action={up ? upAction : inAction} className="space-y-3">
         {up && (
           <Field label="Name" htmlFor="name">
@@ -44,6 +63,7 @@ export function AuthForm() {
           {pending ? "One moment…" : up ? "Create account" : "Sign in"}
         </button>
       </form>
+      )}
       <p className="mt-4 text-center text-xs text-muted">
         {up ? "Already have an account? " : "New to MarketMind? "}
         <button type="button" onClick={() => setMode(up ? "in" : "up")} className="font-medium text-accent hover:underline">

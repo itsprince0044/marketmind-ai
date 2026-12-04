@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import check_database, get_session, init_db
-from app.models import Admin, IngestionRun, Instrument, PriceBar, User, UserSession
+from app.models import IngestionRun, Instrument, PriceBar, User, UserSession
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.yahoo import market_provider
@@ -25,7 +25,7 @@ from app.markets import MARKETS, UNSUPPORTED
 from app.providers.feeds import Feeds
 from app.services.feeds import (COVERAGE, NEWS_TTL, is_stale, last_refresh, list_events, list_headlines,
                                 refresh_headlines)
-from app.services.auth import AuthError, is_admin, login, logout, register, user_for_token
+from app.services.auth import AuthError, CodeRequired, admin_role, is_admin, login, login_code, logout, register, user_for_token
 from app.services.ingestion import ingest_symbol
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
@@ -49,7 +49,7 @@ async def lifespan(_: FastAPI):
 
 # Readable without signing in: what the landing page needs, plus sign-up and sign-in themselves.
 PUBLIC_PATHS = {"/health", "/api/v1/markets", "/api/v1/market/status", "/api/v1/market/summary",
-                "/api/v1/auth/register", "/api/v1/auth/login"}
+                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/code"}
 
 
 def require_user(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
@@ -143,8 +143,25 @@ def auth_login(
     email: Annotated[str, Body(max_length=254)],
     password: Annotated[str, Body(max_length=200)],
 ) -> dict:
-    """Returns a session token (shown once) for the `Authorization: Bearer` header, valid 30 days."""
-    token, user, expires = login(session, email, password, datetime.now(timezone.utc))
+    """Returns a session token (shown once) for the `Authorization: Bearer` header, valid 30 days.
+
+    Accounts with an authenticator (admins) get `{"code_required": true, "challenge": ...}` instead:
+    send the challenge and the app's 6-digit code to /api/v1/auth/login/code within 5 minutes."""
+    try:
+        token, user, expires = login(session, email, password, datetime.now(timezone.utc))
+    except CodeRequired as step:
+        return {"code_required": True, "challenge": step.challenge}
+    return {"token": token, "expires_at": expires.isoformat(), "user": _public_user(user)}
+
+
+@app.post("/api/v1/auth/login/code")
+def auth_login_code(
+    session: Annotated[Session, Depends(get_session)],
+    challenge: Annotated[str, Body(max_length=100)],
+    code: Annotated[str, Body(max_length=10)],
+) -> dict:
+    """Second sign-in step: the challenge from /auth/login plus the authenticator code."""
+    token, user, expires = login_code(session, challenge, code, datetime.now(timezone.utc))
     return {"token": token, "expires_at": expires.isoformat(), "user": _public_user(user)}
 
 
@@ -152,7 +169,8 @@ def auth_login(
 def auth_me(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict:
     if not hasattr(request.state, "user"):  # only when AUTH_REQUIRED is off
         raise HTTPException(status_code=401, detail="Not signed in")
-    return {**_public_user(request.state.user), "is_admin": is_admin(session, request.state.user)}
+    role = admin_role(session, request.state.user)
+    return {**_public_user(request.state.user), "is_admin": role is not None, "role": role or "user"}
 
 
 @app.get("/api/v1/admin/overview", dependencies=[Depends(require_admin)])
@@ -162,8 +180,7 @@ def admin_overview(session: Annotated[Session, Depends(get_session)]) -> dict:
     live = (select(UserSession.user_id, func.count().label("n")).where(UserSession.expires_at > now)
             .group_by(UserSession.user_id).subquery())
     users = session.execute(
-        select(User.id, User.email, User.name, User.created_at, Admin.user_id.is_not(None), func.coalesce(live.c.n, 0))
-        .outerjoin(Admin, Admin.user_id == User.id).outerjoin(live, live.c.user_id == User.id)
+        select(User, func.coalesce(live.c.n, 0)).outerjoin(live, live.c.user_id == User.id)
         .order_by(User.created_at.desc())).all()
     pipeline = []
     for code in MARKETS:
@@ -179,8 +196,9 @@ def admin_overview(session: Annotated[Session, Depends(get_session)]) -> dict:
             "errors_24h": len(errors),
             "recent_errors": [{"symbol": r.symbol, "at": r.finished_at.isoformat(), "report": r.report} for r in errors[:5]],
         })
-    return {"users": [{"id": i, "email": e, "name": n, "created_at": c.isoformat(), "is_admin": a, "live_sessions": k}
-                      for i, e, n, c, a, k in users],
+    # shortcut: one role lookup per account; fine for a handful of accounts, join the role tables past a few hundred
+    return {"users": [{"id": u.id, "email": u.email, "name": u.name, "created_at": u.created_at.isoformat(),
+                       "role": admin_role(session, u) or "user", "live_sessions": k} for u, k in users],
             "pipeline": pipeline, "as_of": now.isoformat()}
 
 

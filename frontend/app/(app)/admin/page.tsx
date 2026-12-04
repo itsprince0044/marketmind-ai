@@ -14,7 +14,7 @@ export default async function AdminPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold">Admin</h1>
-        <p className="text-muted">Super-admin only. Accounts and data-pipeline health. Admins are managed from the server with <code>python -m app.admin</code>.</p>
+        <p className="text-muted">Admins only. Accounts and data-pipeline health. Roles are managed from the server with <code>python -m app.admin</code>.</p>
       </div>
       <Overview res={res} />
     </div>
@@ -62,7 +62,10 @@ function Overview({ res }: { res: Result<AdminOverview> }) {
                 <tr key={u.id} className="border-t border-line">
                   <td className="px-3 py-2">{u.name}</td>
                   <td className="px-3 py-2">{u.email}</td>
-                  <td className="px-3 py-2">{u.is_admin ? <span className="text-accent">Super admin</span> : "User"}</td>
+                  <td className="px-3 py-2">
+                    {u.role === "super_admin" ? <span className="text-accent">Super admin</span>
+                      : u.role === "admin" ? <span className="text-accent">Admin · 2-step</span> : "User"}
+                  </td>
                   <td className="num px-3 py-2">{u.live_sessions} device{u.live_sessions === 1 ? "" : "s"}</td>
                   <td className="px-3 py-2 text-muted">{ago(u.created_at)}</td>
                 </tr>

@@ -5,3 +5,7 @@ __pycache__/
 *.pyc
 .DS_Store
 .claude/
+
+# local test-admin login (never commit)
+ADMIN-TEST-LOGIN.txt
+research_cache/

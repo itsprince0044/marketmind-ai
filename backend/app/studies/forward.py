@@ -44,25 +44,36 @@ GATE = {"min_weeks": 52, "mean_excess_lt": 0.0, "t_stat_le": -2.0}
 FEATURES = MODEL_FEATURES + FUND_RANKS
 
 
-def due(session: Session, now: datetime) -> tuple[object, str | None]:
-    """(as_of, None) when a week just ended and its list isn't stored yet, else (None, why not)."""
+def week_end(session: Session, now: datetime, strict: bool = True) -> tuple[object, str | None]:
+    """(as_of, None) once the week's last session has closed and its prices are stored, else (None, why not).
+    strict: only until the next session opens (the forward test never back-fills); otherwise the latest week end."""
     cal = get_calendar("XNYS")
     as_of = last_completed_session("XNYS", now)
     if as_of is None:
         return None, "no completed session"
     nxt = cal.next_session(pd.Timestamp(as_of))
     if nxt.date().isocalendar()[:2] == as_of.isocalendar()[:2]:
-        return None, f"{as_of} is not the last session of its week"
+        if strict:
+            return None, f"{as_of} is not the last session of its week"
+        while nxt.date().isocalendar()[:2] == as_of.isocalendar()[:2]:  # step back to the previous week's end
+            nxt = pd.Timestamp(as_of)
+            as_of = cal.previous_session(nxt).date()
     if now < cal.session_close(pd.Timestamp(as_of)) + SETTLE:
         return None, f"{as_of} closed less than {SETTLE} ago"
-    if now >= cal.session_open(nxt):
+    if strict and now >= cal.session_open(nxt):
         return None, f"too late for {as_of}: the next session has opened (week skipped, never back-filled)"
-    if session.scalar(select(ForwardPick.id).where(ForwardPick.model_version == MODEL_VERSION,
-                                                   ForwardPick.as_of == as_of).limit(1)):
-        return None, f"list for {as_of} already stored"
     if not _close(session, "SPY", as_of):
         return None, f"prices for {as_of} not stored yet (the nightly job ingests them first)"
     return as_of, None
+
+
+def due(session: Session, now: datetime) -> tuple[object, str | None]:
+    """(as_of, None) when a week just ended and its list isn't stored yet, else (None, why not)."""
+    as_of, why = week_end(session, now)
+    if as_of and session.scalar(select(ForwardPick.id).where(ForwardPick.model_version == MODEL_VERSION,
+                                                             ForwardPick.as_of == as_of).limit(1)):
+        return None, f"list for {as_of} already stored"
+    return as_of, why
 
 
 def _close(session: Session, symbol: str, day) -> float | None:

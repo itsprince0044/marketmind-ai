@@ -303,3 +303,22 @@ export type AdminOverview = {
     recent_errors: { symbol: string; at: string; report: unknown }[] }[];
   as_of: string;
 };
+
+export type OutlookSignal = "model" | "momentum" | "reversal";
+export type OutlookStock = {
+  symbol: string; close: number; score: number; week_change_pct: number;
+  ranks: Record<OutlookSignal, number>; signals_agreeing: OutlookSignal[];
+};
+export type TrackStat = {
+  periods: number; excess_net_pct: number; net_annualized_pct: number; t_stat: number;
+  pick_hit_rate: number; periods_positive: number; net_by_year_pct: Record<string, number>;
+};
+export type Outlook =
+  | { available: false; reason: string }
+  | {
+      available: true; is_stale: boolean; as_of: string; window_end: string; horizon_sessions: number; made_at: string;
+      stocks_scored: number; signals: Record<OutlookSignal, string>; method: string; disclaimer: string;
+      up: OutlookStock[]; down: OutlookStock[]; watch_total: number;
+      watch: { symbol: string; earnings_date: string; timing: string | null; on_list: "up" | "down" | null }[];
+      track_record: { from: string; to: string; up: Record<"score" | OutlookSignal, TrackStat>; down: Record<"score" | OutlookSignal, TrackStat> };
+    };

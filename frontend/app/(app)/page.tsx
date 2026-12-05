@@ -2,19 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { MarketSummary } from "@/components/MarketSummary";
 import { EventList, HeadlineList } from "@/components/Headlines";
-import { COLUMNS, Notice, Panel, ScanTable, Sparkline } from "@/components/ui";
-import { api, type Daily, type MarketStatus, type MarketSummary as Summary, type CalendarResponse, type HeadlinesResponse, type Scan } from "@/lib/api";
-import { exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
+import { Notice, Panel } from "@/components/ui";
+import { OutlookSection } from "@/components/OutlookSection";
+import { api, type MarketStatus, type MarketSummary as Summary, type CalendarResponse, type HeadlinesResponse, type Outlook } from "@/lib/api";
+import { exchangeTime, sessionDate } from "@/lib/format";
 import { marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
-
-const BOARDS = [
-  { signal: "gainers", title: "Top gainers", cols: ["close", "change_pct", "volume"] },
-  { signal: "losers", title: "Top decliners", cols: ["close", "change_pct", "volume"] },
-  { signal: "most_active", title: "Most active (value traded)", cols: ["close", "change_pct", "dollar_volume"] },
-  { signal: "unusual_volume", title: "Unusual volume", cols: ["close", "change_pct", "relative_volume"] },
-];
 
 export default function Dashboard({ searchParams }: PageProps<"/">) {
   return (
@@ -29,8 +23,6 @@ async function Market({ searchParams }: { searchParams: SP }) {
   const status = await api<MarketStatus>(`/api/v1/market/status?market=${market}`);
   if (!status.ok) return <Notice>{status.error}</Notice>;
   const s = status.data;
-  const benchmarks = [{ symbol: s.index_proxy, label: s.index_name },
-    ...(market === "US" ? [{ symbol: "QQQ", label: "Nasdaq-100 ETF" }] : [])];
 
   return (
     <div className="space-y-6">
@@ -39,20 +31,6 @@ async function Market({ searchParams }: { searchParams: SP }) {
       <Suspense fallback={<div className="h-40 rounded-md bg-panel" />}>
         <SummarySection market={market} />
       </Suspense>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {benchmarks.map((b) => (
-          <Suspense key={b.symbol} fallback={<div className="h-24 rounded-md bg-panel" />}>
-            <BenchmarkCard {...b} market={market} />
-          </Suspense>
-        ))}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {BOARDS.map((b) => (
-          <Suspense key={b.signal} fallback={<div className="h-64 rounded-md bg-panel" />}>
-            <Board {...b} market={market} />
-          </Suspense>
-        ))}
-      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
           <LatestHeadlines market={market} />
@@ -61,14 +39,27 @@ async function Market({ searchParams }: { searchParams: SP }) {
           <ComingUp market={market} />
         </Suspense>
       </div>
-      <p className="text-xs text-muted">Prices: {s.data_source}. {s.note}</p>
+      <p className="text-xs text-muted">
+        More: <Link href={withMarket("/scanner", market)} className="underline hover:text-ink">gainers, decliners, most active and unusual volume</Link>.
+        Prices: {s.data_source}. {s.note}
+      </p>
     </div>
   );
 }
 
 async function SummarySection({ market }: { market: MarketCode }) {
   const res = await api<Summary>(`/api/v1/market/summary?market=${market}`);
-  return res.ok ? <MarketSummary s={res.data} market={market} /> : <Notice>{res.error}</Notice>;
+  const outlook = market === "US" && (
+    <Suspense fallback={<div className="h-72 rounded-md bg-panel" />}>
+      <WeeklyOutlook />
+    </Suspense>
+  );
+  return res.ok ? <MarketSummary s={res.data} market={market}>{outlook}</MarketSummary> : <><Notice>{res.error}</Notice>{outlook}</>;
+}
+
+async function WeeklyOutlook() {
+  const res = await api<Outlook>("/api/v1/outlook");
+  return res.ok ? <OutlookSection o={res.data} /> : <Notice>{res.error}</Notice>;
 }
 
 async function LatestHeadlines({ market }: { market: MarketCode }) {
@@ -122,57 +113,5 @@ function StatusBar({ s }: { s: MarketStatus }) {
         End-of-day data · last session {s.last_completed_session ? sessionDate(s.last_completed_session) : "unknown"}
       </span>
     </div>
-  );
-}
-
-async function BenchmarkCard({ symbol, label, market }: { symbol: string; label: string; market: MarketCode }) {
-  const res = await api<Daily>(`/api/v1/stocks/${symbol}/daily?outputsize=60&refresh=false${marketQuery(market)}`);
-  return (
-    <Link href={withMarket(`/stock/${symbol}`, market)} className="block rounded-md border border-line bg-panel p-4 hover:border-muted">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="font-medium">{symbol}</div>
-          <div className="text-xs text-muted">{label}</div>
-        </div>
-        {res.ok && <Sparkline values={res.data.bars.map((b) => b.close)} />}
-      </div>
-      {res.ok && res.data.latest ? (
-        <div className="mt-2 flex items-baseline gap-3">
-          <span className="num text-2xl">{num(res.data.latest.close)}</span>
-          <span className={`num ${tone(res.data.latest.change_pct)}`}>{pct(res.data.latest.change_pct)}</span>
-          <span className="ml-auto text-xs text-muted">
-            {sessionDate(res.data.latest.date)}
-            {res.data.validation.is_stale && <span className="ml-1 text-accent">· stale</span>}
-          </span>
-        </div>
-      ) : (
-        <p className="mt-2 text-xs text-muted">
-          No stored data. Run <code>python -m app.ingest {market !== "US" && `--market ${market} `}{symbol}</code>.
-        </p>
-      )}
-    </Link>
-  );
-}
-
-async function Board({ signal, title, cols, market }: { signal: string; title: string; cols: string[]; market: MarketCode }) {
-  const res = await api<Scan>(`/api/v1/scanner?signal=${signal}&limit=8${marketQuery(market)}`);
-  return (
-    <Panel title={title} right={<Link href={withMarket(`/scanner?signal=${signal}`, market)} className="text-xs text-muted hover:text-ink">Full list →</Link>}>
-      {!res.ok ? (
-        <div className="p-3"><Notice>{res.error}</Notice></div>
-      ) : res.data.symbols_scanned === 0 && res.data.stale_symbols.length === 0 ? (
-        <p className="px-3 py-4 text-muted">
-          No stored data yet. Run <code>python -m app.ingest {market !== "US" && `--market ${market} `}--universe universe/{market.toLowerCase()}_core.txt</code> in <code>backend/</code>.
-        </p>
-      ) : (
-        <>
-          <ScanTable rows={res.data.results} columns={cols.map((c) => COLUMNS[c])} market={market} />
-          <p className="border-t border-line px-3 py-2 text-xs text-muted">
-            Session {res.data.expected_session ? sessionDate(res.data.expected_session) : "unknown"} · {res.data.symbols_scanned} {res.data.symbols_scanned === 1 ? "stock" : "stocks"} scanned
-            {res.data.stale_symbols.length > 0 && ` · ${res.data.stale_symbols.length} excluded (data not current)`}
-          </p>
-        </>
-      )}
-    </Panel>
   );
 }

@@ -17,7 +17,8 @@ const WATCH_LABELS: Record<string, string> = {
 };
 
 /** End-of-day market summary: the first thing a phone user sees on the dashboard. */
-export function MarketSummary({ s, market }: { s: Summary; market: MarketCode }) {
+/** `children` (the weekly outlook) goes right under the headline: second thing a reader sees. */
+export function MarketSummary({ s, market, children }: { s: Summary; market: MarketCode; children?: React.ReactNode }) {
   const money = (v: number) => CURRENCY[market] + compact(v);
   const stock = (m: Move, extra: React.ReactNode) => (
     <Link key={m.symbol} href={withMarket(`/stock/${m.symbol}`, market)}
@@ -28,9 +29,12 @@ export function MarketSummary({ s, market }: { s: Summary; market: MarketCode })
 
   if (!s.breadth) {
     return (
-      <Card title="Market summary">
-        <p className="text-muted">{s.headline}</p>
-      </Card>
+      <section className="space-y-3">
+        <Card title="Market summary">
+          <p className="text-muted">{s.headline}</p>
+        </Card>
+        {children}
+      </section>
     );
   }
   const b = s.breadth;
@@ -52,6 +56,8 @@ export function MarketSummary({ s, market }: { s: Summary; market: MarketCode })
           </p>
         )}
       </Card>
+
+      {children}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Card title="Stocks up vs down">
@@ -110,23 +116,6 @@ export function MarketSummary({ s, market }: { s: Summary; market: MarketCode })
                 </li>
               ))}
             </ul>
-          )}
-        </Card>
-
-        <Card title="Model outlook">
-          {s.outlook ? (
-            <>
-              <p className="text-sm">
-                For {sessionDate(s.outlook.target_session)}, the model leans up on {s.outlook.lean_up} and down on{" "}
-                {s.outlook.lean_down} of {s.outlook.forecasts} stocks.
-              </p>
-              <p className={`mt-2 text-xs ${s.outlook.verdict.reliable ? "text-up" : "text-accent"}`}>
-                {s.outlook.verdict.reliable ? "Has beaten a coin flip out-of-sample. " : "Backtest: no edge over a coin flip. Context only. "}
-                <Link href={withMarket("/accuracy", market)} className="underline">See record</Link>
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted">No forecasts for the next session yet. They are made after the close.</p>
           )}
         </Card>
 

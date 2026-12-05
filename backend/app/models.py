@@ -258,3 +258,18 @@ class ForwardPick(Base):
     spy_exit_close: Mapped[float | None]
     excess_pct: Mapped[float | None]  # stock return minus SPY return over the week, in %
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Outlook(Base):
+    """The weekly model outlook shown on the dashboard: lists, the window they cover, and their 5-year record.
+
+    One row per week-end session, written by app.studies.outlook; the payload is what the API serves."""
+
+    __tablename__ = "outlooks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    as_of: Mapped[date] = mapped_column(Date, unique=True)
+    model_version: Mapped[str] = mapped_column(String(40))
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

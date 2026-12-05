@@ -248,6 +248,20 @@ def market_summary_endpoint(session: Annotated[Session, Depends(get_session)], m
     return market_summary(session, datetime.now(timezone.utc), market)
 
 
+@app.get("/api/v1/outlook")
+def outlook_endpoint(session: Annotated[Session, Depends(get_session)]) -> dict:
+    """The latest weekly outlook (US only), with its 5-year track record. A statistical outlook, not advice."""
+    from app.models import Outlook
+    from app.studies.forward import week_end
+
+    row = session.scalar(select(Outlook).order_by(Outlook.as_of.desc()).limit(1))
+    if row is None:
+        return {"available": False, "reason": "No outlook yet. It is built after each week's last close "
+                                              "(python -m app.studies.outlook build)."}
+    latest, _ = week_end(session, datetime.now(timezone.utc), strict=False)
+    return {"available": True, "is_stale": bool(latest and latest > row.as_of), **row.payload}
+
+
 @app.get("/api/v1/stocks")
 def search_stocks(
     session: Annotated[Session, Depends(get_session)],

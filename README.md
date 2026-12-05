@@ -101,7 +101,7 @@ python -m app.forecast predict    # daily after the close, before the next open:
 ### Nightly schedule (macOS)
 
 ```bash
-scripts/install_nightly.sh             # in backend/: runs `python -m app.forecast nightly` every hour
+scripts/install_nightly.sh             # in backend/: hourly forecasts, news, and the forward test
 scripts/install_nightly.sh uninstall
 ```
 
@@ -192,25 +192,77 @@ The frontend expects the API on port 8010. To use another port, run it with
 `BACKEND_URL=http://127.0.0.1:<port> npm run dev` (or put it in `frontend/.env.local`).
 The frontend calls the API only from the server, so the backend address never reaches the browser.
 
-## Super admin
+## Admin roles
 
-Admins can't be created from the website. Only someone with a shell on the server can make one:
+Admin accounts can't be created from the website. Only someone with a shell on the server can create one:
 
 ```bash
 cd backend
-python -m app.admin create --email you@example.com --name "Your Name"   # asks for the password, hidden
-python -m app.admin promote --email existing@example.com                 # make an existing account admin
-python -m app.admin reset-2fa --email you@example.com                    # lost phone: pair a new authenticator
-python -m app.admin revoke --email someone@example.com
+python -m app.admin create --email you@example.com --name "You" --super   # super admin: password only
+python -m app.admin create --email them@example.com --name "Them"         # admin: password + authenticator code
+python -m app.admin promote --email existing@example.com [--super]        # change an existing account's role
+python -m app.admin reset-2fa --email them@example.com                    # admin lost their phone: pair a new authenticator
+python -m app.admin revoke --email someone@example.com                    # back to a normal user
 python -m app.admin list
 ```
 
-Admins sign in with two steps: password, then the 6-digit code from an authenticator app (Google
-Authenticator, Microsoft Authenticator, 1Password, Authy...). `create` and `promote` print a setup key to
-add to the app and only grant admin once the app's first code checks out; an admin without an
-authenticator has no admin rights. Wrong codes count toward the same 15-minute lockout as wrong passwords.
-Granting, resetting or revoking signs that account out everywhere. Admins get an **Admin** link in the header
-(`/admin`): every account, and each market's data-pipeline health. Everyone else gets a 404 there.
+| Role | Sign-in | Can see |
+|---|---|---|
+| **Super admin** (`--super`) | Email + password only. Never asked for a code. | Everything, including `/admin` |
+| **Admin** | Email + password, then the 6-digit code from an authenticator app (Google Authenticator, 1Password, Authy...) | Everything, including `/admin` |
+| User | Email + password | The app, not `/admin` (it returns a 404) |
+
+- Creating or promoting an admin prints a setup key to add to the authenticator app. Admin rights are
+  granted only after the app's first code checks out; an admin without an authenticator has no admin rights.
+- Wrong codes count toward the same 15-minute lockout as wrong passwords (5 failures).
+- Granting, resetting or revoking a role signs that account out everywhere.
+- Admins and super admins get an **Admin** link in the header (`/admin`): every account with its role, and
+  each market's data-pipeline health.
+- Keep super admin for the person who owns the server: it is protected by the password alone.
+- Local testing: the test accounts' logins are in `ADMIN-TEST-LOGIN.txt` at the repo root (git-ignored).
+
+## Weekly outlook (dashboard)
+
+Right under the market summary, US only. Built after each week's last close by the hourly job:
+
+```bash
+cd backend
+python -m app.studies.outlook build [--as-of 2026-12-03]   # build now
+python -m app.studies.outlook run                          # the hourly job runs this: once per week end
+```
+
+- **Three signals** score every S&P 500 member: the price + fundamentals AI model (LightGBM, retrained each
+  week on data ending two weeks earlier), 12-month momentum and 1-week reversal. A stock's score is the
+  average of its three ranks.
+- **Leans up / Leans down:** the 10 highest and 10 lowest scores, for the next 5 trading days (close to
+  close), the window the models were tested on. **Watch:** members reporting earnings in that window.
+- **Its own record, shown next to it:** the same lists rebuilt for every week of the last 5 years,
+  walk-forward, vs SPY. First build (Dec 2026): leans-up −1.9% a year vs SPY, ahead in 48% of weeks;
+  momentum alone +13.5% (t 0.99); nothing beyond luck. The page says so in its "How we made this" tip.
+- Labelled as leanings, never "buy" or "sell": not investment advice.
+
+## Research and the silent forward test
+
+`backend/app/studies/` tests whether the app could honestly say which stocks to buy or avoid. Results and
+methods are in [backend/reports/phase1-ranking.md](backend/reports/phase1-ranking.md). In short, no buy list
+passed rules fixed before each run. The one lead is a weekly "weakest outlook" (avoid) list.
+
+That list is now checked on weeks that haven't happened yet, which no backtest can overfit:
+
+```bash
+cd backend
+python -m app.studies.forward status   # weeks scored so far, average vs SPY, t-stat, verdict
+python -m app.studies.forward run      # the hourly job runs this; safe to run by hand
+```
+
+- **Each week**, after the last session closes (Friday, or Thursday in a holiday week) and the nightly job
+  has stored its prices, the price + fundamentals model scores every S&P 500 member and stores the 10
+  weakest in `forward_picks`, with their closes and SPY's.
+- **Five trading days later** each pick is scored against SPY.
+- **Never shown to users.** Weeks the Mac sleeps through (Friday evening to Monday's open, US time) are
+  skipped, never back-filled.
+- **Pass rule, fixed before the first list:** after at least 52 fully scored weeks, the list trails SPY
+  on average with t ≤ −2.0. Only then is a "weakest outlook" section worth considering.
 
 ## Test
 

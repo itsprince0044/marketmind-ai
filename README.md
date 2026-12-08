@@ -231,14 +231,21 @@ python -m app.studies.outlook build [--as-of 2026-12-03]   # build now
 python -m app.studies.outlook run                          # the hourly job runs this: once per week end
 ```
 
-- **Three signals** score every S&P 500 member: the price + fundamentals AI model (LightGBM, retrained each
-  week on data ending two weeks earlier), 12-month momentum and 1-week reversal. A stock's score is the
-  average of its three ranks.
-- **Leans up / Leans down:** the 10 highest and 10 lowest scores, for the next 5 trading days (close to
-  close), the window the models were tested on. **Watch:** members reporting earnings in that window.
-- **Its own record, shown next to it:** the same lists rebuilt for every week of the last 5 years,
-  walk-forward, vs SPY. First build (Dec 2026): leans-up −1.9% a year vs SPY, ahead in 48% of weeks;
-  momentum alone +13.5% (t 0.99); nothing beyond luck. The page says so in its "How we made this" tip.
+- **11 prediction agents**, each a different school of thought, rank every S&P 500 member each week:
+  AI model (LightGBM on 30+ price and SEC-filing features, walk-forward), momentum, trend follower,
+  52-week high, reversal, oversold (RSI), low volatility, volume flow, value, quality, earnings surprise.
+  Statistical models, not chatbots: a language model has read about the test years, so it couldn't be
+  tested honestly.
+- **A judge** weights each agent by how well it ranked the previous 52 weeks (only weeks already
+  resolved); agents ranking worse than chance are benched automatically. **A market agent** scores 4
+  risk-on checks (trend, breadth, calm).
+- **Leans up / Leans down:** the judge's 10 highest and lowest, for the next 5 trading days (close to
+  close). **Watch:** members reporting earnings in that window. Each stock page shows every agent's vote
+  (`/api/v1/outlook/stock/{symbol}`).
+- **Every agent's record, shown next to it:** re-run for every week of the last 5 years vs SPY. First
+  build (Dec 2026): the judge's leans-up list −10.4% a year vs SPY; the best single agent, earnings
+  surprise, +12% (t 2.1), which with 22 lists tested is within luck; the market agent didn't predict
+  next-week direction. The page says so.
 - Labelled as leanings, never "buy" or "sell": not investment advice.
 
 ## Research and the silent forward test

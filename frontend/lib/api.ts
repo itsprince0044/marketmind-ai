@@ -304,21 +304,32 @@ export type AdminOverview = {
   as_of: string;
 };
 
-export type OutlookSignal = "model" | "momentum" | "reversal";
+export type AgentRecord = {
+  weeks: number; per_year_pct: number; t_stat: number; weeks_right: number; picks_beat_spy: number;
+  by_year_pct: Record<string, number>;
+};
+export type Agent = { key: string; name: string; idea: string; weight: number; ic: number; ic_t: number; up: AgentRecord; down: AgentRecord };
 export type OutlookStock = {
   symbol: string; close: number; score: number; week_change_pct: number;
-  ranks: Record<OutlookSignal, number>; signals_agreeing: OutlookSignal[];
+  votes: Record<string, number>; bullish: string[]; bearish: string[];
 };
-export type TrackStat = {
-  periods: number; excess_net_pct: number; net_annualized_pct: number; t_stat: number;
-  pick_hit_rate: number; periods_positive: number; net_by_year_pct: Record<string, number>;
+export type MarketAgent = {
+  level: number; checks: Record<string, boolean>; labels: Record<string, string>;
+  record: { level: string; weeks: number; spy_avg_week_pct: number | null; spy_up_share: number | null }[];
+  spy_up_share_all: number; spy_avg_week_pct_all: number;
 };
 export type Outlook =
   | { available: false; reason: string }
   | {
       available: true; is_stale: boolean; as_of: string; window_end: string; horizon_sessions: number; made_at: string;
-      stocks_scored: number; signals: Record<OutlookSignal, string>; method: string; disclaimer: string;
+      stocks_scored: number; track_from: string; track_to: string; disclaimer: string;
+      agents: Agent[]; judge: { up: AgentRecord; down: AgentRecord }; market: MarketAgent;
       up: OutlookStock[]; down: OutlookStock[]; watch_total: number;
       watch: { symbol: string; earnings_date: string; timing: string | null; on_list: "up" | "down" | null }[];
-      track_record: { from: string; to: string; up: Record<"score" | OutlookSignal, TrackStat>; down: Record<"score" | OutlookSignal, TrackStat> };
     };
+export type StockAgents =
+  | { available: false; reason: string }
+  | (OutlookStock & {
+      available: true; as_of: string; window_end: string; stocks_scored: number; rank: number; disclaimer: string;
+      agents: Pick<Agent, "key" | "name" | "idea" | "weight" | "up">[]; judge: { up: AgentRecord; down: AgentRecord };
+    });

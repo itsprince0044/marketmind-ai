@@ -259,7 +259,24 @@ def outlook_endpoint(session: Annotated[Session, Depends(get_session)]) -> dict:
         return {"available": False, "reason": "No outlook yet. It is built after each week's last close "
                                               "(python -m app.studies.outlook build)."}
     latest, _ = week_end(session, datetime.now(timezone.utc), strict=False)
-    return {"available": True, "is_stale": bool(latest and latest > row.as_of), **row.payload}
+    body = {k: v for k, v in row.payload.items() if k != "stocks"}  # per-stock votes: /api/v1/outlook/stock/{symbol}
+    return {"available": True, "is_stale": bool(latest and latest > row.as_of), **body}
+
+
+@app.get("/api/v1/outlook/stock/{symbol}")
+def outlook_stock(session: Annotated[Session, Depends(get_session)],
+                  symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")]) -> dict:
+    """What each prediction agent says about one S&P 500 stock this week."""
+    from app.models import Outlook
+
+    row = session.scalar(select(Outlook).order_by(Outlook.as_of.desc()).limit(1))
+    stock = (row.payload.get("stocks") or {}).get(symbol.upper()) if row else None
+    if stock is None:
+        return {"available": False, "reason": "Agents only score S&P 500 members, once a week."}
+    p = row.payload
+    return {"available": True, "as_of": p["as_of"], "window_end": p["window_end"], "stocks_scored": p["stocks_scored"],
+            "agents": [{k: a[k] for k in ("key", "name", "idea", "weight", "up")} for a in p["agents"]],
+            "judge": p["judge"], "disclaimer": p["disclaimer"], **stock}
 
 
 @app.get("/api/v1/stocks")

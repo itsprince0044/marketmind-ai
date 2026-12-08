@@ -3,9 +3,10 @@ import { Suspense } from "react";
 import { ForecastPanel } from "@/components/ForecastPanel";
 import { EventList, HeadlineList } from "@/components/Headlines";
 import { NewsList } from "@/components/NewsList";
+import { AgentTable } from "@/components/OutlookSection";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockForecast } from "@/lib/api";
+import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockAgents, type StockForecast } from "@/lib/api";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
@@ -114,6 +115,12 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </Panel>
       </div>
 
+      {market === "US" && (
+        <Suspense fallback={<Panel title="Prediction agents"><p className="px-3 py-4 text-muted">Loading agents…</p></Panel>}>
+          <StockAgentsPanel symbol={meta.symbol} />
+        </Suspense>
+      )}
+
       <Suspense fallback={<Panel title="Next-session outlook"><p className="px-3 py-4 text-muted">Loading forecast…</p></Panel>}>
         <StockForecastPanel symbol={meta.symbol} market={market} />
       </Suspense>
@@ -191,6 +198,34 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
 async function StockForecastPanel({ symbol, market }: { symbol: string; market: MarketCode }) {
   const res = await api<StockForecast>(`/api/v1/stocks/${encodeURIComponent(symbol)}/forecast?${marketQuery(market)}`);
   return res.ok ? <ForecastPanel data={res.data} market={market} /> : <Notice>{res.error}</Notice>;
+}
+
+async function StockAgentsPanel({ symbol }: { symbol: string }) {
+  const res = await api<StockAgents>(`/api/v1/outlook/stock/${encodeURIComponent(symbol)}`);
+  if (!res.ok) return <Notice>{res.error}</Notice>;
+  const a = res.data;
+  if (!a.available) return null; // only S&P 500 members are scored
+  const day = (d: string) => sessionDate(d).replace(/ \d{4}$/, "");
+  const lean = a.rank <= 50 ? "text-up" : a.rank > a.stocks_scored - 50 ? "text-down" : "text-ink";
+  return (
+    <Panel title={`Prediction agents · ${day(a.as_of)} → ${day(a.window_end)}`}>
+      <div className="space-y-1 p-3 text-sm">
+        <p>
+          The judge ranks {symbol} <span className={`num ${lean}`}>#{a.rank} of {a.stocks_scored}</span> S&amp;P 500 stocks
+          for the next 5 trading days. <span className="text-up">{a.bullish.length} agents bullish</span>,{" "}
+          <span className="text-down">{a.bearish.length} bearish</span>, {a.agents.length - a.bullish.length - a.bearish.length} neutral.
+        </p>
+        <p className="text-xs text-muted">
+          Each agent ranks every stock; &ldquo;better than 80%&rdquo; means it rates {symbol} above 80% of the index.
+          The judge&apos;s own top 10 did {pct(a.judge.up.per_year_pct, 1)} a year vs SPY over the past 5 years.
+        </p>
+      </div>
+      <div className="border-t border-line px-3">
+        <AgentTable agents={a.agents} votes={a.votes} />
+      </div>
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">{a.disclaimer}</p>
+    </Panel>
+  );
 }
 
 async function StockNews({ symbol, market }: { symbol: string; market: MarketCode }) {

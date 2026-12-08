@@ -42,16 +42,18 @@ QUARTER = (75, 105)  # days in one fiscal quarter (13-week quarters, odd calenda
 
 # ---------------------------------------------------------------- download
 
-def fetch_all(user_agent: str, pause: float = 0.2, refresh_days: int | None = None) -> dict:
+def fetch_all(user_agent: str, pause: float = 0.2, refresh_days: int | None = None,
+              m: pd.DataFrame | None = None, tickers: set[str] | None = None) -> dict:
     """SEC companyfacts (compacted) and Yahoo split history for every S&P 500 member since 2008 we have prices for.
-    refresh_days: re-download current members' files older than this (new filings, new splits)."""
+    refresh_days: re-download current members' files older than this (new filings, new splits).
+    m, tickers: another index's membership and the tickers priced for it (the S&P 400 study)."""
     SEC_CACHE.mkdir(parents=True, exist_ok=True)
     SPLIT_CACHE.mkdir(parents=True, exist_ok=True)
     sec, feeds = SecEdgarProvider(user_agent), Feeds()
-    m = membership()
+    m = membership() if m is None else m
     names = dict(zip(m["ticker"], m["name"]))
     current = set(m.loc[m["end"] > date.today(), "ticker"])
-    priced = {p.stem for p in CACHE.glob("*.csv")} | current
+    priced = tickers if tickers is not None else {p.stem for p in CACHE.glob("*.csv")} | current
     stale = lambda p: (refresh_days is not None and p.exists() and p.stem in current  # noqa: E731
                        and time.time() - p.stat().st_mtime > refresh_days * 86400)
     stats = {"tickers": len(priced), "sec_ok": 0, "sec_missing": 0, "name_mismatch": 0, "splits_ok": 0}

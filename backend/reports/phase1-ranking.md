@@ -192,3 +192,55 @@ price-only model.
 - **If stock-picking research continues:** less-watched markets (mid and small caps) and longer
   horizons (3–12 months) are where these effects have historically been stronger. Both need new data
   and the same honest testing.
+
+---
+
+# Phase 3: longer horizons (3, 6, 12 months) and mid-size companies (S&P 400)
+
+**Question:** Phase 2 suggested that stock-picking effects are stronger over months and in less-watched
+companies. Do any lists pass when held 3–12 months, in the S&P 500 or the S&P MidCap 400?
+
+**Setup (fixed before the first run, `app/studies/rank_long.py`):**
+- Point-in-time membership for both indexes. The S&P 400 list was rebuilt from Wikipedia's change log
+  (630 changes since Jan 2012; the implied index size is 432 in 2013 and 400 today, so it is close to
+  complete).
+- A new group every month, held 63, 126 or 252 sessions. Groups overlap, so t-stats use Newey-West errors.
+- Benchmark: the equal-weighted average member of the same index that day, so a list scores only by
+  picking better companies, not by being smaller or larger than SPY.
+- Lists: top 10% and bottom 10% of 8 scores (the price + fundamentals model, momentum, value, quality,
+  earnings surprise, low volatility, trend, random). Costs: 0.10% per side (large), 0.25% (mid).
+- Pass rule: right direction, t ≥ 3.0 (96 lists tested) and right in at least 60% of years; the model
+  must also beat every single-idea score.
+
+**Data coverage:** S&P 400 prices were found for 731 of 978 tickers. 189 have no Yahoo history (mostly
+companies acquired or delisted) and 51 tickers now belong to a different company. On average 300 of the
+~400 members are scored each month. The missing ones are mostly companies that disappeared, so mid-cap
+results lean towards survivors; treat them as optimistic.
+
+**Results, top 10% per year vs the average member (t):**
+
+| Score | Large 3m | Large 6m | Large 12m | Mid 3m | Mid 6m | Mid 12m |
+|---|---:|---:|---:|---:|---:|---:|
+| Price + fundamentals model | −0.7 (−0.6) | +0.8 (0.7) | +0.3 (0.2) | +0.3 (0.2) | +0.8 (0.7) | +0.8 (0.4) |
+| Momentum | +2.2 (1.1) | +2.8 (1.5) | +2.4 (1.6) | +1.5 (0.6) | +1.7 (0.8) | +1.4 (0.8) |
+| Value | −0.9 (−0.4) | −0.6 (−0.3) | +0.3 (0.2) | +2.1 (1.5) | +2.1 (1.6) | +2.9 (1.8) |
+| Trend | +1.3 (0.8) | +2.5 (1.6) | +2.7 (2.0) | −1.0 (−0.6) | +0.7 (0.4) | +1.5 (1.0) |
+| Low volatility | −3.6 (−1.8) | −3.4 (−2.0) | −4.0 (−2.2) | −5.4 (−2.9) | −4.2 (−2.3) | −4.2 (−2.0) |
+| Random | −0.9 (−1.9) | −0.1 (−0.4) | +0.3 (1.3) | −3.1 (−3.8) | −1.8 (−3.2) | −0.5 (−1.0) |
+
+**Passed: none of the 96 lists.**
+
+## What it shows
+
+1. **Longer holding didn't create a signal.** The model is near zero at every horizon. Momentum and trend
+   lean positive in large companies (+2–3% a year) but never reach t 2.
+2. **Mid-size companies didn't either.** Value is the most consistent there (+2–3% a year, t up to 1.8),
+   in line with published research, but far from the bar. The model's mid-cap avoid list lagged by 2–3%
+   a year (t about −2), but random lists lagged by a similar amount: mid-cap returns are skewed by a few
+   huge winners that a 10% sample usually misses, so "beating the average member" is harder than it
+   looks.
+3. **Calm stocks lagged everywhere** (−3.4% to −5.4% a year). 2012–2026 rewarded risky, volatile stocks;
+   that describes the period, not a rule to rely on.
+4. **Together with Phases 1–2:** 114 honest variants and no buy or avoid list that passes. Picking
+   winners in US large and mid caps from public price and filing data is not something this app can
+   honestly offer. The forward test of the weekly avoid list continues; it is the only open lead.

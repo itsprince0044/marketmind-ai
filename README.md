@@ -264,6 +264,8 @@ python -m app.studies.forward run      # the hourly job runs this; safe to run b
 
 - **Each week**, after the last session closes (Friday, or Thursday in a holiday week) and the nightly job
   has stored its prices, the price + fundamentals model scores every S&P 500 member and stores the 10
+Phase 3 (`python -m app.studies.rank_long fetch|run`) held lists 3–12 months and added S&P 400 mid caps:
+none of 96 lists passed.
   weakest in `forward_picks`, with their closes and SPY's.
 - **Five trading days later** each pick is scored against SPY.
 - **Never shown to users.** Weeks the Mac sleeps through (Friday evening to Monday's open, US time) are

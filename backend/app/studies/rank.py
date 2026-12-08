@@ -49,7 +49,8 @@ GATE = {
 }
 
 
-def build_dataset(bars: pd.DataFrame, point_in_time: bool = True, horizon: int = HORIZON) -> pd.DataFrame:
+def build_dataset(bars: pd.DataFrame, point_in_time: bool = True, horizon: int = HORIZON,
+                  members: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per (symbol, date) while the symbol is in the index: rank features + `horizon`-session excess return."""
     spy = bars[bars["symbol"] == "SPY"].reset_index(drop=True)
     mkt = market_features(spy)
@@ -73,7 +74,7 @@ def build_dataset(bars: pd.DataFrame, point_in_time: bool = True, horizon: int =
     d["excess"] = d["fwd"] - d["date"].map(spy_fwd)
     d = d.replace([np.inf, -np.inf], np.nan)
 
-    m = membership()
+    m = membership() if members is None else members
     if point_in_time:
         d = d.merge(m[["ticker", "start", "end"]], left_on="symbol", right_on="ticker")
         d = d[(d["date"] >= d["start"]) & (d["date"] < d["end"])].drop(columns=["ticker", "start", "end"])
@@ -95,7 +96,7 @@ def make_model() -> LGBMClassifier:
 
 
 def walk_forward(d: pd.DataFrame, horizon: int = HORIZON, features: list[str] = MODEL_FEATURES,
-                 out: str = "p") -> pd.DataFrame:
+                 out: str = "p", step: int | None = None) -> pd.DataFrame:
     """Adds column p: each year's scores come from a model trained only on earlier years."""
     d = d.copy()
     d[out] = np.nan
@@ -104,7 +105,7 @@ def walk_forward(d: pd.DataFrame, horizon: int = HORIZON, features: list[str] = 
         # the gap must outlast the target window, or the last training targets would peek into the test year
         cutoff = pd.Timestamp(year, 1, 1) - pd.Timedelta(days=max(EMBARGO_DAYS, horizon * 2))
         train = d[(d["date"] < cutoff) & d["excess"].notna()]
-        weekly = np.sort(train["date"].unique())[::horizon]  # one row per target window: less overlap
+        weekly = np.sort(train["date"].unique())[::step or horizon]  # one row per target window: less overlap
         train = train[train["date"].isin(weekly)]
         model = make_model()
         t0 = time.time()

@@ -147,6 +147,17 @@ claude mcp add marketmind -- sh -c "cd '$PWD/backend' && exec .venv/bin/python -
 The `cd` matters: the server imports `app` and reads `backend/.env` from that folder. Other clients
 take the same command (`sh` with those two arguments) in their MCP config. The server reads `DATABASE_URL` from `backend/.env`.
 
+## Run everything in Docker (recommended)
+
+```bash
+docker compose up -d --build   # database, API (:8010), website (:3000), hourly update job
+docker compose logs -f scheduler
+```
+
+The database lives in the `marketmind_pgdata` volume and is published on `localhost:5432`, so the
+commands below (tests, research scripts) still work from the Mac. Never run `docker compose down -v`:
+`-v` deletes the database.
+
 ## Run the API
 
 ```bash
@@ -253,6 +264,8 @@ python -m app.studies.outlook run                          # the hourly job runs
 `backend/app/studies/` tests whether the app could honestly say which stocks to buy or avoid. Results and
 methods are in [backend/reports/phase1-ranking.md](backend/reports/phase1-ranking.md). In short, no buy list
 passed rules fixed before each run. The one lead is a weekly "weakest outlook" (avoid) list.
+Phase 3 (`python -m app.studies.rank_long fetch|run`) held lists 3–12 months and added S&P 400 mid caps:
+none of 96 lists passed.
 
 That list is now checked on weeks that haven't happened yet, which no backtest can overfit:
 
@@ -264,8 +277,6 @@ python -m app.studies.forward run      # the hourly job runs this; safe to run b
 
 - **Each week**, after the last session closes (Friday, or Thursday in a holiday week) and the nightly job
   has stored its prices, the price + fundamentals model scores every S&P 500 member and stores the 10
-Phase 3 (`python -m app.studies.rank_long fetch|run`) held lists 3–12 months and added S&P 400 mid caps:
-none of 96 lists passed.
   weakest in `forward_picks`, with their closes and SPY's.
 - **Five trading days later** each pick is scored against SPY.
 - **Never shown to users.** Weeks the Mac sleeps through (Friday evening to Monday's open, US time) are

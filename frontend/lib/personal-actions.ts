@@ -47,3 +47,10 @@ export async function practiceReset(form: FormData) {
   revalidatePath("/", "layout");
   back(form, res.ok ? undefined : res.error);
 }
+
+export async function setEmailAlerts(form: FormData) {
+  const res = await api("/api/v1/me/email-alerts", { method: "PUT", headers: JSON_HEADERS,
+    body: JSON.stringify({ enabled: field(form, "enabled") === "1" }) });
+  revalidatePath("/watchlist");
+  back(form, res.ok ? undefined : res.error);
+}

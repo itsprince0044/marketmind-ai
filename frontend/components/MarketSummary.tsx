@@ -1,3 +1,4 @@
+import { Titled } from "@/components/Hint";
 import Link from "next/link";
 import type { MarketSummary as Summary, Move } from "@/lib/api";
 import { compact, pct, sessionDate, tone } from "@/lib/format";
@@ -147,7 +148,7 @@ export function MarketSummary({ s, market, children }: { s: Summary; market: Mar
 function Card({ title, strong, children }: { title: string; strong?: boolean; children: React.ReactNode }) {
   return (
     <div className={`rounded-md border bg-panel p-3 ${strong ? "border-accent/50" : "border-line"}`}>
-      <h2 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted">{title}</h2>
+      <Titled title={title} className="mb-2 text-xs font-medium uppercase tracking-wider text-muted" />
       {children}
     </div>
   );

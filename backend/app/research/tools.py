@@ -121,6 +121,20 @@ def stock_summary(symbol: str, market: Market = "US") -> dict[str, Any]:
     return _run(lambda s: stock_note(s, symbol, datetime.now(timezone.utc), market))
 
 
+def company_health(symbol: str, market: Market = "US") -> dict[str, Any]:
+    """A company's health in plain checks (profit margin, sales growth, cash vs profit, debt, P/E, dividend yield,
+    price steadiness), each with its number and one sentence. From its last full fiscal year in SEC filings."""
+    from app.services.insights import health
+    return _run(lambda s: health(s, symbol, market))
+
+
+def market_map(market: Market = "US") -> dict[str, Any]:
+    """The latest session's moves grouped by industry, with the best and worst stocks in each group and a
+    one-line summary of the day. Use it for "what happened in the market today" and "why did my stock move"."""
+    from app.services.insights import heatmap
+    return _run(lambda s: heatmap(s, market))
+
+
 def weekly_outlook(symbol: str | None = None) -> dict[str, Any]:
     """The weekly outlook (US, S&P 500 only): 11 prediction agents (trend, momentum, value, earnings surprise,
     LightGBM, ...) and a judge rank every stock for the next 5 trading days. Without a symbol: the judge's lean-up
@@ -174,5 +188,5 @@ def app_guide() -> dict[str, Any]:
     return {"pages": APP_GUIDE, "retrieved_at": datetime.now(timezone.utc).isoformat()}
 
 
-TOOLS = [daily_briefing, stock_summary, weekly_outlook, market_overview, search_stocks, stock_analysis, scan_stocks, forecast_report,
+TOOLS = [daily_briefing, stock_summary, company_health, market_map, weekly_outlook, market_overview, search_stocks, stock_analysis, scan_stocks, forecast_report,
          stock_news, latest_headlines, earnings_calendar, model_accuracy, app_guide]

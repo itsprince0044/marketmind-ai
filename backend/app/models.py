@@ -318,3 +318,14 @@ class PracticeTrade(Base):
     session_date: Mapped[date] = mapped_column(Date)  # the close it filled at
     made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     context: Mapped[dict] = mapped_column(JSON)  # daily model chance and range, agents' votes, typical move
+
+
+class EmailAlertPref(Base):
+    """A user's choice to get the daily watchlist email. The token only allows unsubscribing (link in each email)."""
+
+    __tablename__ = "email_alert_prefs"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    unsubscribe_token: Mapped[str] = mapped_column(String(64), unique=True)
+    last_sent: Mapped[date | None] = mapped_column(Date)

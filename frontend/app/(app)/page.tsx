@@ -4,7 +4,8 @@ import { MarketSummary } from "@/components/MarketSummary";
 import { EventList, HeadlineList } from "@/components/Headlines";
 import { Notice, Panel } from "@/components/ui";
 import { OutlookSection } from "@/components/OutlookSection";
-import { api, type MarketStatus, type MarketSummary as Summary, type CalendarResponse, type HeadlinesResponse, type Outlook } from "@/lib/api";
+import { api, type MarketStatus, type MarketSummary as Summary, type CalendarResponse, type HeadlinesResponse, type Heatmap, type Outlook } from "@/lib/api";
+import { MarketMap } from "@/components/Insights";
 import { exchangeTime, sessionDate } from "@/lib/format";
 import { marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
@@ -31,6 +32,9 @@ async function Market({ searchParams }: { searchParams: SP }) {
       <Suspense fallback={<div className="h-40 rounded-md bg-panel" />}>
         <SummarySection market={market} />
       </Suspense>
+      <Suspense fallback={<div className="h-40 rounded-md bg-panel" />}>
+        <MapSection market={market} />
+      </Suspense>
       <div className="grid gap-4 lg:grid-cols-2">
         <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
           <LatestHeadlines market={market} />
@@ -45,6 +49,11 @@ async function Market({ searchParams }: { searchParams: SP }) {
       </p>
     </div>
   );
+}
+
+async function MapSection({ market }: { market: MarketCode }) {
+  const res = await api<Heatmap>(`/api/v1/market/heatmap?market=${market}`);
+  return res.ok ? <MarketMap h={res.data} market={market} /> : null;
 }
 
 async function SummarySection({ market }: { market: MarketCode }) {

@@ -6,7 +6,8 @@ import { NewsList } from "@/components/NewsList";
 import { AgentTable } from "@/components/OutlookSection";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockAgents, type StockForecast, type StockNote, type Watchlist } from "@/lib/api";
+import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockAgents, type StockForecast, type StockNote, type Watchlist, type Health } from "@/lib/api";
+import { HealthPanel } from "@/components/Insights";
 import { practiceTrade, toggleWatch } from "@/lib/personal-actions";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
@@ -99,6 +100,10 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         <StockNotePanel symbol={meta.symbol} market={market} />
       </Suspense>
 
+      <Suspense fallback={<Panel title="Company health"><p className="px-3 py-4 text-muted">Reading the filings…</p></Panel>}>
+        <StockHealth symbol={meta.symbol} market={market} />
+      </Suspense>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Key statistics">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 p-3">
@@ -112,6 +117,12 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
             <Stat label="Volatility (20d, ann.)" value={l.volatility_20d == null ? "—" : `${num(l.volatility_20d, 1)}%`} />
           </dl>
           {l.high_52w != null && l.low_52w != null && <RangeBar low={l.low_52w} high={l.high_52w} value={l.close} />}
+          <details className="border-t border-line px-3 py-2 text-xs text-muted">
+            <summary className="cursor-pointer hover:text-ink">What do these numbers mean?</summary>
+            <dl className="mt-2 space-y-1.5">
+              {EXPLAIN.map(([k, v]) => <div key={k}><dt className="inline font-medium text-ink">{k}: </dt><dd className="inline">{v}</dd></div>)}
+            </dl>
+          </details>
         </Panel>
 
         <Panel title="What the numbers say">
@@ -238,8 +249,23 @@ async function StockActions({ symbol, market, error }: { symbol: string; market:
   );
 }
 
+const EXPLAIN = [
+  ["Open", "the first trade price of the day."],
+  ["Day range", "the lowest and highest prices traded that day."],
+  ["Volume", "how many shares changed hands. More than usual often means news."],
+  ["Relative volume", "today's volume divided by the 20-day average: 2× means twice as busy as normal."],
+  ["20-day return", "how much the price changed over about one month of trading days."],
+  ["52-week range", "the lowest and highest closes over the past year; the bar shows where today sits."],
+  ["Volatility", "how much the price typically swings in a year. 20% is calm for a stock; 50% is bumpy."],
+];
+
+async function StockHealth({ symbol, market }: { symbol: string; market: MarketCode }) {
+  const res = await api<Health>(`/api/v1/stocks/${encodeURIComponent(symbol)}/health?${marketQuery(market).slice(1)}`);
+  return res.ok ? <HealthPanel h={res.data} /> : null;
+}
+
 const NOTE_LABEL: Record<string, [string, string]> = {
-  what: ["What happened", "text-ink"], history: ["Past 5 years", "text-ink"], model: ["What the models say", "text-accent"],
+  what: ["What happened", "text-ink"], why: ["Why it may have moved", "text-ink"], history: ["Past 5 years", "text-ink"], model: ["What the models say", "text-accent"],
   money: ["What it means in money", "text-ink"], when: ["When to watch", "text-accent"],
 };
 
@@ -253,7 +279,19 @@ async function StockNotePanel({ symbol, market }: { symbol: string; market: Mark
         {n.lines.map((l) => (
           <div key={l.text} className="grid gap-1 px-3 py-2.5 sm:grid-cols-[11rem_1fr]">
             <dt className={`text-xs font-medium uppercase tracking-wide ${NOTE_LABEL[l.kind][1]}`}>{NOTE_LABEL[l.kind][0]}</dt>
-            <dd className="leading-relaxed">{l.text}</dd>
+            <dd className="leading-relaxed">
+              {l.text}
+              {l.links && (
+                <ul className="mt-1 space-y-0.5 text-sm">
+                  {l.links.map((n) => (
+                    <li key={n.url}>
+                      <a href={n.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">{n.title}</a>
+                      <span className="text-xs text-muted"> · {n.source}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
           </div>
         ))}
       </dl>

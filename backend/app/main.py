@@ -51,7 +51,7 @@ async def lifespan(_: FastAPI):
 
 # Readable without signing in: what the landing page needs, plus sign-up and sign-in themselves.
 PUBLIC_PATHS = {"/health", "/api/v1/markets", "/api/v1/market/status", "/api/v1/market/summary",
-                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/code"}
+                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/code", "/api/v1/email/unsubscribe"}
 
 
 def require_user(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
@@ -550,6 +550,58 @@ def stock_note_endpoint(
     from app.services.briefing import stock_note
 
     return stock_note(session, symbol, datetime.now(timezone.utc), market)
+
+
+@app.get("/api/v1/stocks/{symbol}/health")
+def stock_health(symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+                 session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """A plain health snapshot: profit, growth, cash, debt, price vs profit, dividends, steadiness.
+    From the company's last full fiscal year in SEC filings and stored prices. Facts, not a rating."""
+    from app.services.insights import health
+    return health(session, symbol, market)
+
+
+@app.get("/api/v1/market/heatmap")
+def market_heatmap(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """Latest session's moves grouped by industry (SEC codes), with a one-line meaning."""
+    from app.services.insights import heatmap
+    return heatmap(session, market)
+
+
+@app.get("/api/v1/lists")
+def lists(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """Starter lists: steady dividend payers, profitable and growing, insiders buying. Each says how it was picked."""
+    from app.services.insights import starter_lists
+    return starter_lists(session, datetime.now(timezone.utc), market)
+
+
+@app.get("/api/v1/me/email-alerts")
+def get_email_alerts(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict:
+    """Whether the daily watchlist email is on for this user, and whether the server can send email at all."""
+    from app.email_alerts import configured, pref
+    user = signed_in(request)
+    return {"enabled": pref(session, user.id).enabled, "email": user.email, "configured": configured()}
+
+
+@app.put("/api/v1/me/email-alerts")
+def set_email_alerts(request: Request, session: Annotated[Session, Depends(get_session)],
+                     enabled: Annotated[bool, Body(embed=True)]) -> dict:
+    from app.email_alerts import configured, pref
+    user = signed_in(request)
+    p = pref(session, user.id)
+    p.enabled = enabled
+    session.commit()
+    return {"enabled": p.enabled, "email": user.email, "configured": configured()}
+
+
+@app.post("/api/v1/email/unsubscribe")
+def email_unsubscribe(session: Annotated[Session, Depends(get_session)],
+                      token: Annotated[str, Body(embed=True, min_length=20, max_length=64)]) -> dict:
+    """Public: the link in every email. POST (a button press), so link scanners in mail apps can't unsubscribe."""
+    from app.email_alerts import unsubscribe
+    if not unsubscribe(session, token):
+        raise HTTPException(status_code=404, detail="This unsubscribe link is not valid.")
+    return {"ok": True}
 
 
 def signed_in(request: Request):

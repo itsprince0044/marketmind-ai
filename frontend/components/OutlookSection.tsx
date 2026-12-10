@@ -1,3 +1,4 @@
+import { Titled } from "@/components/Hint";
 import Link from "next/link";
 import type { Agent, AgentRecord, MarketAgent, Outlook, OutlookStock } from "@/lib/api";
 import { num, pct, sessionDate, tone } from "@/lib/format";
@@ -114,7 +115,7 @@ function List({ title, hint, side, rows, stat, n }: { title: string; hint: strin
   const color = side === "up" ? "text-up" : "text-down";
   return (
     <div className="rounded-md border border-line p-3">
-      <h3 className={`font-medium ${color}`}>{title}</h3>
+      <Titled as="h3" title={title} className={`font-medium ${color}`} />
       <p className="mb-2 text-xs text-muted">{hint}</p>
       <ul className="num text-sm">
         {rows.map((r) => {
@@ -145,7 +146,7 @@ function List({ title, hint, side, rows, stat, n }: { title: string; hint: strin
 function Watch({ o }: { o: Extract<Outlook, { available: true }> }) {
   return (
     <div className="rounded-md border border-line p-3">
-      <h3 className="font-medium text-accent">Watch · earnings this week</h3>
+      <Titled as="h3" title="Watch · earnings this week" className="font-medium text-accent" />
       <p className="mb-2 text-xs text-muted">Reports can move a stock sharply either way. No prediction.</p>
       {o.watch.length === 0 ? (
         <p className="text-sm text-muted">No S&amp;P 500 earnings reports announced for this window.</p>
@@ -218,7 +219,7 @@ function Shell({ title, right, children }: { title: string; right?: React.ReactN
   return (
     <section className="rounded-md border border-accent/50 bg-panel" aria-label="Weekly outlook">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-muted">{title}</h2>
+        <Titled title={title} className="text-xs font-medium uppercase tracking-wider text-muted" />
         {right}
       </header>
       {children}

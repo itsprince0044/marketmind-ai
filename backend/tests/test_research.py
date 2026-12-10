@@ -26,7 +26,7 @@ def test_mcp_lists_tools_with_schemas():
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"market_overview", "search_stocks", "stock_analysis", "scan_stocks", "stock_news",
                           "forecast_report", "daily_briefing", "weekly_outlook", "latest_headlines",
-                          "earnings_calendar", "model_accuracy", "app_guide", "stock_summary"}
+                          "earnings_calendar", "model_accuracy", "app_guide", "stock_summary", "company_health", "market_map"}
     assert "gainers" in tools["scan_stocks"].input_schema["properties"]["signal"]["enum"]
     assert tools["stock_analysis"].input_schema["required"] == ["symbol"]
 

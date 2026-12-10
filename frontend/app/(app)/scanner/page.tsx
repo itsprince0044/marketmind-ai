@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { COLUMNS, Notice, Panel, ScanTable } from "@/components/ui";
-import { api, type Scan } from "@/lib/api";
+import { Lists } from "@/components/Insights";
+import { api, type Scan, type StarterLists } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
 import { MARKETS, marketOf, withMarket } from "@/lib/market";
 
@@ -22,12 +23,25 @@ type SP = Record<string, string | string[] | undefined>;
 export default function ScannerPage({ searchParams }: PageProps<"/scanner">) {
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Stock scanner</h1>
+      <div>
+        <h1 className="text-xl font-semibold">Starter lists</h1>
+        <p className="text-muted">Ready-made lists to start exploring, each with how it was picked. The full scanner with filters is below.</p>
+      </div>
+      <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
+        <StarterListsSection searchParams={searchParams} />
+      </Suspense>
+      <h2 className="pt-2 text-xl font-semibold">Stock scanner</h2>
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
         <Scanner searchParams={searchParams} />
       </Suspense>
     </div>
   );
+}
+
+async function StarterListsSection({ searchParams }: { searchParams: Promise<SP> }) {
+  const market = marketOf(await searchParams);
+  const res = await api<StarterLists>(`/api/v1/lists?market=${market}`);
+  return res.ok ? <Lists l={res.data} market={market} /> : <Notice>{res.error}</Notice>;
 }
 
 async function Scanner({ searchParams }: { searchParams: Promise<SP> }) {

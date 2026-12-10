@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Watchlist } from "@/lib/api";
+import { api, type EmailAlerts, type Watchlist } from "@/lib/api";
 import { num, pct, sessionDate, tone } from "@/lib/format";
-import { toggleWatch } from "@/lib/personal-actions";
+import { setEmailAlerts, toggleWatch } from "@/lib/personal-actions";
 import { CURRENCY, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
 export const metadata: Metadata = { title: "Watchlist" };
@@ -42,7 +42,10 @@ async function List({ searchParams }: { searchParams: SP }) {
   return (
     <div className="space-y-4">
       {error && <Notice>{error}</Notice>}
-      <AddForm market={market} back={here} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <AddForm market={market} back={here} />
+        <Suspense fallback={null}><EmailToggle back={here} /></Suspense>
+      </div>
 
       <Panel title={`Alerts · ${alerts.length}`}>
         {alerts.length === 0 ? (
@@ -108,6 +111,31 @@ async function List({ searchParams }: { searchParams: SP }) {
         and range are leanings with a modest record, not instructions.
       </p>
     </div>
+  );
+}
+
+async function EmailToggle({ back }: { back: string }) {
+  const res = await api<EmailAlerts>("/api/v1/me/email-alerts");
+  if (!res.ok) return null;
+  const e = res.data;
+  return (
+    <form action={setEmailAlerts} className="max-w-sm rounded-md border border-line bg-panel px-3 py-2 text-sm">
+      <input type="hidden" name="enabled" value={e.enabled ? "0" : "1"} />
+      <input type="hidden" name="back" value={back} />
+      <div className="flex items-center gap-3">
+        <span className="flex-1">
+          <span className="font-medium">Daily email</span>{" "}
+          <span className={e.enabled ? "text-up" : "text-muted"}>{e.enabled ? "on" : "off"}</span>
+        </span>
+        <button className={`rounded px-2.5 py-1 text-xs ${e.enabled ? "border border-line hover:text-down" : "bg-accent font-medium text-bg hover:opacity-90"}`}>
+          {e.enabled ? "Turn off" : "Email me"}
+        </button>
+      </div>
+      <p className="mt-1 text-xs text-muted">
+        {e.enabled ? `Sent to ${e.email} once a day, only when a stock you watch has an alert.` : "One email a day, only on days with an alert. Unsubscribe from any email."}
+        {e.enabled && !e.configured && " Not sending yet: the server's email settings aren't filled in."}
+      </p>
+    </form>
   );
 }
 

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/welcome"];
+const PUBLIC = ["/welcome", "/unsubscribe"];
 
 /**
  * Optimistic gate: no session cookie, no app. Only checks that the cookie exists (fast, runs on every request);

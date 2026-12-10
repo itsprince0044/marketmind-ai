@@ -1,3 +1,4 @@
+import { Titled } from "@/components/Hint";
 import Link from "next/link";
 import type { ScanRow } from "@/lib/api";
 import { compact, num, pct, tone } from "@/lib/format";
@@ -7,7 +8,7 @@ export function Panel({ title, right, children }: { title: string; right?: React
   return (
     <section className="rounded-md border border-line bg-panel">
       <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-muted">{title}</h2>
+        <Titled title={title} className="text-xs font-medium uppercase tracking-wider text-muted" />
         {right}
       </header>
       {children}

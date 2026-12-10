@@ -110,6 +110,8 @@ body {
 .mm-page > * > *:nth-child(n+6) { animation-delay: 300ms; }
 .mm-lift { transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
 .mm-lift:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--ink) 35%, transparent); }
+.mm-tip { transition: opacity 0.15s ease-out, transform 0.15s ease-out; transform: translateY(-4px); }
+.group\/hint:hover .mm-tip, .group\/hint:focus-within .mm-tip { transform: none; }
 .mm-pulse { animation: mm-pulse 1.8s ease-out infinite; }
 .mm-live { position: relative; }
 .mm-live::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--up); animation: mm-ring 2s ease-out infinite; }

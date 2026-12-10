@@ -4,6 +4,7 @@ import os
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://localhost/marketmind_test")
 os.environ["TWELVEDATA_API_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""  # never call a real AI from tests, whatever .env holds
+os.environ["SMTP_HOST"] = ""  # tests never send real email
 os.environ["AUTH_REQUIRED"] = "false"  # endpoint tests skip sign-in; test_auth turns it back on
 
 from datetime import datetime, timezone  # noqa: E402

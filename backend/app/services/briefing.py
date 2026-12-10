@@ -165,6 +165,16 @@ def stock_note(session: Session, symbol: str, now: datetime, market: str = "US")
     lines.append({"kind": "what", "text": f"On {nice(day)} {symbol} {'rose' if move >= 0 else 'fell'} {abs(move):.1f}% to "
                   f"{close:,.2f}{vs}. Its typical daily move lately is about {typical:.1f}%, so this was {size}."})
 
+    from app.services.insights import why_moved
+    news = why_moved(session, inst, day)
+    if news:
+        lines.append({"kind": "why", "text": f"News around that day ({len(news)} item{'s' if len(news) > 1 else ''} below). "
+                      "These may explain the move, or may not: a story appearing the same day doesn't prove it caused it.",
+                      "links": news})
+    elif size != "a quiet day for it":
+        lines.append({"kind": "why", "text": f"No company news is stored for that day. Moves without news often follow the "
+                      f"whole market or the stock's industry; see the market map on the Dashboard."})
+
     hist = after_days_like(closes)
     if hist:
         lines.append({"kind": "history", "text": f"In the last {hist['years']:g} years, {symbol} had {hist['days']} days that "

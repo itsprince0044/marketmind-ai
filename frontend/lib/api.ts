@@ -360,7 +360,8 @@ export type ChatTurn = { role: "user" | "assistant"; content: string };
 export type StockNote =
   | { available: false; reason: string }
   | { available: true; symbol: string; as_of_session: string; disclaimer: string;
-      lines: { kind: "what" | "history" | "model" | "money" | "when"; text: string }[] };
+      lines: { kind: "what" | "why" | "history" | "model" | "money" | "when"; text: string;
+        links?: { title: string; source: string; url: string; at: string }[] }[] };
 
 export type WatchAlert = { kind: "earnings" | "dividend" | "big_move" | "outside_range"; level: "watch" | "info"; date: string; text: string };
 export type Watchlist = {
@@ -380,3 +381,19 @@ export type Practice = {
     context: { forecast?: { for: string; p_up: number; range: [number, number] }; agents?: { total: number; bullish: number; bearish: number };
       move?: { change_pct: number } } }[];
 };
+
+export type Health =
+  | { available: false; reason: string }
+  | { available: true; symbol: string; as_of_session: string; fiscal_year_end: string | null; source: string; note: string;
+      checks: { key: string; label: string; value: string; level: "good" | "ok" | "weak" | "neutral"; text: string }[] };
+export type Heatmap =
+  | { available: false; reason: string }
+  | { available: true; market: string; session: string; summary: string; grouping: string;
+      tiles: { group: string; stocks: number; avg: number; up: number;
+        best: { symbol: string; change_pct: number }[]; worst: { symbol: string; change_pct: number }[] }[] };
+export type StarterLists = {
+  market: string; note: string;
+  lists: { key: string; title: string; how: string; total: number;
+    items: { symbol: string; detail: string; change_pct: number | null }[] }[];
+};
+export type EmailAlerts = { enabled: boolean; email: string; configured: boolean };

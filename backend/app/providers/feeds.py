@@ -6,10 +6,12 @@ Swap in a licensed news / corporate-actions feed before serving anyone beyond pe
 """
 
 import logging
+import re
 # ElementTree never fetches external entities (no XXE), and expat >= 2.4.1 blocks billion-laughs expansion
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
+from html import unescape
 from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 
@@ -57,6 +59,21 @@ class Feeds:
                          ceid=f"{google_region}:en")
         return "google_news", parse_rss(resp.text)
 
+    def og_image(self, url: str) -> str:
+        """The picture a publisher attached to an article (its og:image), or "" if none. Reads at most 300 kB."""
+        try:
+            with self._client.stream("GET", url, headers={"Accept": "text/html"}) as resp:
+                if resp.status_code != 200:
+                    raise ProviderError(f"Article {urlparse(url).netloc} returned HTTP {resp.status_code}")
+                html = b""
+                for chunk in resp.iter_bytes():
+                    html += chunk
+                    if len(html) > 300_000 or b"</head>" in html:
+                        break
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"Article unreachable: {urlparse(url).netloc}") from exc
+        return parse_og_image(html.decode("utf-8", "replace"))
+
     # ---------- calendars ----------
 
     def nasdaq_calendar(self, kind: str, day: date) -> list[dict]:
@@ -86,6 +103,15 @@ class Feeds:
                 "currency": "GBP" if currency == "GBp" else currency,
                 "dividends": [{"date": datetime.fromtimestamp(e["date"], tz).date(), "amount": e["amount"] / divisor}
                               for e in events.values() if e.get("amount") is not None]}
+
+
+def parse_og_image(html: str) -> str:
+    """content of <meta property="og:image">, whatever the attribute order; "" if missing or not http(s)."""
+    for tag in re.findall(r"<meta\b[^>]*>", html, re.I):
+        if re.search(r"""property\s*=\s*["']og:image["']""", tag, re.I):
+            m = re.search(r"""content\s*=\s*["']([^"']+)["']""", tag, re.I)
+            return (safe_url(unescape(m.group(1)).strip()) or "")[:1000] if m else ""
+    return ""
 
 
 def parse_rss(text: str) -> list[dict]:

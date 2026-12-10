@@ -22,8 +22,8 @@ from app.markets import MARKETS
 from app.models import Instrument
 from app.providers.base import ProviderError
 from app.providers.feeds import Feeds
-from app.services.feeds import (CALENDAR_TTL, NEWS_TTL, PAUSE, STOCK_NEWS_TTL, is_stale, refresh_calendar,
-                                refresh_headlines)
+from app.services.feeds import (CALENDAR_TTL, NEWS_TTL, PAUSE, STOCK_NEWS_TTL, fill_images, is_stale,
+                                refresh_calendar, refresh_headlines)
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def refresh_all(session: Session, feeds: Feeds, markets: list[str], force: bool 
                 except ProviderError as exc:
                     failed += 1
                     log.warning("%s %s headlines: %s", market, symbol or "market", exc)
-        log.info("%s: %d new headlines", market, new)
+        log.info("%s: %d new headlines, %d pictures found", market, new, fill_images(session, feeds, market, now))
         if force or is_stale(session, market, "_calendar", "calendar", now, CALENDAR_TTL):
             res = refresh_calendar(session, feeds, market, now)
             failed += len(res["failed"])

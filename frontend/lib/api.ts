@@ -283,6 +283,10 @@ export type MarketSummary = {
 
 export type Headline = {
   id: number; symbol: string | null; title: string; publisher: string | null; url: string; published_at: string; source: string;
+  image_url: string | null; // the article's own picture; null when it has none or only a logo
+  move?: { session: string; change_pct: number }; // the stock's last daily close-to-close move
+  agents?: { as_of: string; total: number; bullish: number; bearish: number }; // latest weekly outlook votes
+  earnings?: string; // an earnings date within 3 days back / 7 days ahead
 };
 export type HeadlinesResponse = {
   market: string; symbol: string | null; items: Headline[]; refreshed_at: string | null; refresh_error: string | null; note: string;
@@ -333,3 +337,23 @@ export type StockAgents =
       available: true; as_of: string; window_end: string; stocks_scored: number; rank: number; disclaimer: string;
       agents: Pick<Agent, "key" | "name" | "idea" | "weight" | "up">[]; judge: { up: AgentRecord; down: AgentRecord };
     });
+
+export type BriefingStock = { symbol: string; p_up: number; lean: string; last_close: number; range_90: [number, number]; typical_move_pct: number };
+export type Briefing =
+  | { available: false; market: string; reason: string }
+  | {
+      available: true; market: string; as_of_session: string; target_session: string; model: string;
+      index: (BriefingStock & { name: string; last_move?: { session: string; change_pct: number } }) | null;
+      breadth: { stocks: number; lean_up: number };
+      leans_up: BriefingStock[]; leans_down: BriefingStock[];
+      record: { backtest_accuracy: number; always_up_accuracy: number; range_coverage_90: number; backtest_days: number;
+        verdict: string; live_90d_accuracy: number | null; live_90d_n: number | null };
+      earnings: CorporateEvent[];
+      weekly: null | { as_of: string; window_end: string; agents: number; market_level: number;
+        market_checks: Record<string, boolean>; market_labels: Record<string, string>;
+        judge_up_per_year_pct: number; judge_up_weeks_right: number;
+        up: { symbol: string; close: number; week_change_pct: number; agree: number }[];
+        down: { symbol: string; close: number; week_change_pct: number; agree: number }[] };
+      summary: string[]; disclaimer: string;
+    };
+export type ChatTurn = { role: "user" | "assistant"; content: string };

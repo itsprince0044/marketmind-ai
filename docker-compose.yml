@@ -45,8 +45,10 @@ services:
       - -c
       - |
         while true; do
+          next=$$(( $$(date +%s) + 3600 ))
           python -m app.forecast nightly; python -m app.feeds; python -m app.studies.forward run; python -m app.studies.outlook run
-          sleep 3600
+          # wait by the wall clock, a minute at a time: a plain "sleep 3600" stalls while the Mac sleeps
+          while [ $$(date +%s) -lt $$next ]; do sleep 60; done
         done
 
   web:

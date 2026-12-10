@@ -95,3 +95,11 @@ def test_uk_dividends_in_pounds_and_coverage_note(db):
     finally:
         app.dependency_overrides.clear()
     assert "No free source for upcoming UK" in out["coverage"]
+
+
+def test_og_image_any_attribute_order_and_only_http():
+    from app.providers.feeds import parse_og_image
+    assert parse_og_image('<meta content="https://x.com/a.jpg?w=1&amp;h=2" property="og:image">') == "https://x.com/a.jpg?w=1&h=2"
+    assert parse_og_image("<meta name='ogImg' property='og:image' content='https://y.com/b.png'/>") == "https://y.com/b.png"
+    assert parse_og_image('<meta property="og:image" content="javascript:alert(1)">') == ""
+    assert parse_og_image('<meta property="og:title" content="https://z.com">') == ""

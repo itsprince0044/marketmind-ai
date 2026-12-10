@@ -6,10 +6,12 @@ from enum import StrEnum
 from typing import Annotated, Literal
 
 import anthropic
+import httpx
 
 import pandas as pd
 from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -528,19 +530,61 @@ def forecast_performance(
             "backtest": latest_backtests(session, market), "disclaimer": DISCLAIMER}
 
 
+@app.get("/api/v1/briefing")
+def briefing(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """Today's briefing: the daily models' next-session leanings and ranges, the weekly agents' view and
+    upcoming earnings, in plain words, each with its track record. Built from stored data: no AI cost."""
+    from app.services.briefing import daily_briefing
+
+    return daily_briefing(session, datetime.now(timezone.utc), market)
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=8000)
+
+
+DAILY_QUESTIONS = 40  # per user: each question costs Anthropic tokens
+_asked: dict[tuple[int, date], int] = {}  # shortcut: in-memory, resets on restart; store in the database before going public
+
+
 @app.post("/api/v1/assistant")
 async def research_assistant(
-    question: Annotated[str, Body(embed=True, min_length=3, max_length=2000)],
+    request: Request,
+    question: Annotated[str, Body(min_length=3, max_length=2000)],
     client: Annotated[anthropic.AsyncAnthropic, Depends(get_claude)],
+    history: Annotated[list[ChatTurn], Body(max_length=20)] = [],
 ) -> dict:
-    """Ask Claude a research question; it answers from MarketMind's own tools (stored data only) and the
-    response lists every tool call it made. Each question costs Anthropic API tokens."""
+    """Chat with Mind, MarketMind's assistant: it answers from MarketMind's own tools (stored data only) and the
+    response lists every tool call it made. `history` holds the earlier turns of this chat. Costs Anthropic tokens."""
+    user = getattr(request.state, "user", None)
+    if user is not None:
+        key = (user.id, datetime.now(timezone.utc).date())
+        if _asked.get(key, 0) >= DAILY_QUESTIONS:
+            raise HTTPException(status_code=429, detail=f"Daily limit of {DAILY_QUESTIONS} questions reached; it resets at 00:00 UTC.")
+        _asked[key] = _asked.get(key, 0) + 1
     from app.research.assistant import ask  # imported here: the research tools import this module
+
+    settings = get_settings()
+    if settings.gemini_api_key and not settings.anthropic_api_key:  # free-tier fallback
+        from app.research.gemini import GeminiError, ask_gemini
+        try:
+            async with httpx.AsyncClient() as http:
+                return await ask_gemini(http, settings.gemini_api_key, settings.gemini_model, question,
+                                        [t.model_dump() for t in history])
+        except GeminiError as exc:
+            if exc.status == 429:
+                raise HTTPException(status_code=503, detail="Gemini free-tier limit reached; try again later")
+            if exc.status in (400, 401, 403) and "key" in str(exc).lower():
+                raise HTTPException(status_code=503, detail="Gemini API key invalid: check GEMINI_API_KEY in backend/.env")
+            raise HTTPException(status_code=502, detail=f"Gemini API error {exc.status}: {exc}")
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Could not reach the Gemini API")
 
     # shortcut: tools run synchronous DB queries on the event loop; fine for one local user,
     # move them to a thread pool before serving concurrent users.
     try:
-        return await ask(client, question)
+        return await ask(client, question, [t.model_dump() for t in history])
     except TypeError as exc:  # the SDK raises TypeError when it finds no credentials at all
         if "authentication" not in str(exc):
             raise

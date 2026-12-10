@@ -159,6 +159,7 @@ class Headline(Base):
     url: Mapped[str] = mapped_column(String(1000))
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     source: Mapped[str] = mapped_column(String(30))  # yahoo_rss | google_news
+    image_url: Mapped[str | None] = mapped_column(String(1000))  # the article's og:image; None = not checked, "" = none
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

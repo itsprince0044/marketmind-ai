@@ -85,3 +85,25 @@ body {
   .mm-line, .mm-fan, .mm-dot, .mm-rise, .mm-marquee, .mm-trace { animation: none; }
   .mm-ring, .mm-runner { display: none; }
 }
+
+/* Mind, the assistant character: floats, blinks, glances; orbits while thinking. */
+@keyframes mind-float { 50% { transform: translateY(-5px); } }
+@keyframes mind-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes mind-glance { 0%, 40%, 100% { transform: translate(0, 0); } 50%, 65% { transform: translate(2.5px, -1px); } 75%, 90% { transform: translate(-2.5px, 0); } }
+@keyframes mind-look-up { to { transform: translate(1px, -3px); } }
+@keyframes mind-orbit { to { transform: rotate(360deg); } }
+@keyframes mind-glow { 50% { opacity: 0.25; transform: scale(1.12); } }
+@keyframes mind-type { 0%, 60%, 100% { opacity: 0.25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+.mind-body { animation: mind-float 4.5s ease-in-out infinite; }
+.mind-eye { transform-box: fill-box; transform-origin: center; animation: mind-blink 5s infinite; }
+.mind-pupils { animation: mind-glance 9s ease-in-out infinite; }
+.mind-thinking .mind-pupils { animation: mind-look-up 0.6s ease-out forwards; }
+.mind-orbit { transform-box: view-box; transform-origin: 50px 52px; animation: mind-orbit 1.6s linear infinite; }
+.mind-glow { transform-box: fill-box; transform-origin: center; animation: mind-glow 3.5s ease-in-out infinite; }
+.mind-thinking .mind-glow { animation-duration: 1.2s; }
+.mind-type span { display: inline-block; animation: mind-type 1.2s infinite; }
+.mind-type span:nth-child(2) { animation-delay: 0.15s; }
+.mind-type span:nth-child(3) { animation-delay: 0.3s; }
+@media (prefers-reduced-motion: reduce) {
+  .mind-body, .mind-eye, .mind-pupils, .mind-orbit, .mind-glow, .mind-type span { animation: none; }
+}

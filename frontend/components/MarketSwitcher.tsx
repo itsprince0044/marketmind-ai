@@ -30,7 +30,7 @@ export function MainNav() {
   return (
     <nav className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
       {NAV.map(([href, label]) => (
-        <Link key={href} href={market === "US" || href === "/assistant" ? href : `${href}?market=${market}`}
+        <Link key={href} href={market === "US" ? href : `${href}?market=${market}`}
           className="hover:text-ink">{label}</Link>
       ))}
     </nav>

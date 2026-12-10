@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     twelvedata_api_key: str = ""
     sec_user_agent: str = ""
     anthropic_api_key: str = ""
+    gemini_api_key: str = ""  # used for the chat only when no Anthropic key is set (free tier)
+    gemini_model: str = "gemini-3.5-flash"
     database_url: str = "postgresql+psycopg://localhost/marketmind"
     log_level: str = "INFO"
     auth_required: bool = True  # false only for tests and local scripts

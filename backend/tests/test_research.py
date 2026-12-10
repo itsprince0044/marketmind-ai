@@ -25,7 +25,8 @@ def stored(db):
 def test_mcp_lists_tools_with_schemas():
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"market_overview", "search_stocks", "stock_analysis", "scan_stocks", "stock_news",
-                          "forecast_report"}
+                          "forecast_report", "daily_briefing", "weekly_outlook", "latest_headlines",
+                          "earnings_calendar", "model_accuracy", "app_guide"}
     assert "gainers" in tools["scan_stocks"].input_schema["properties"]["signal"]["enum"]
     assert tools["stock_analysis"].input_schema["required"] == ["symbol"]
 
@@ -122,3 +123,68 @@ def test_assistant_endpoint(stored):
         assert res.status_code == 503 and "ANTHROPIC_API_KEY" in res.json()["detail"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_chat_history_is_sent_before_the_new_question(stored):
+    fake = FakeClaude([reply("end_turn", block("text", text="ok"))])
+    history = [{"role": "assistant", "content": "Hi, I'm Mind."},  # a leading assistant turn is dropped
+               {"role": "user", "content": "Tell me about AAA"}, {"role": "assistant", "content": "AAA is ..."}]
+    asyncio.run(ask(fake, "And its range?", history))
+    msgs = fake.requests[0]["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    assert msgs[0]["content"] == "Tell me about AAA" and msgs[-1]["content"].endswith("And its range?")
+
+
+def test_briefing_without_forecasts_says_so(stored):
+    body = TestClient(app).get("/api/v1/briefing").json()
+    assert body["available"] is False and "No daily forecasts" in body["reason"]
+    assert call("daily_briefing", {}).structured_content["available"] is False
+    assert "Scanner (/scanner)" in call("app_guide", {}).structured_content["pages"]
+
+
+def test_briefing_words_never_overstate():
+    from app.services.briefing import lean
+    assert lean(0.51) == "coin flip" and lean(0.46) == "slight lean down" and lean(0.60) == "leans up"
+
+
+# ---- Gemini fallback, with a scripted stand-in for Google's API (no network) ----
+
+def test_gemini_schema_flattens_optional_params():
+    from app.research.gemini import gemini_schema
+    s = {"type": "object", "title": "x", "required": ["symbol"], "properties": {
+        "symbol": {"type": "string", "title": "Symbol"},
+        "market": {"anyOf": [{"enum": ["US", "UK"], "type": "string"}, {"type": "null"}], "default": "US"}}}
+    assert gemini_schema(s) == {"type": "object", "required": ["symbol"], "properties": {
+        "symbol": {"type": "string"}, "market": {"type": "string", "enum": ["US", "UK"]}}}
+
+
+def test_gemini_runs_tools_and_reports_trace(stored):
+    import json
+    import httpx
+    from app.research.gemini import ask_gemini
+    sent = []
+    replies = [
+        {"candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": [
+            {"functionCall": {"id": "c1", "name": "stock_analysis", "args": {"symbol": "AAA"}}, "thoughtSignature": "sig"}]}}],
+         "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 5}},
+        {"candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": [
+            {"text": "thinking", "thought": True}, {"text": "**Facts** AAA closed at 129.90."}]}}]},
+    ]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(req.content))
+        assert req.headers["x-goog-api-key"] == "k"
+        return httpx.Response(200, json=replies.pop(0))
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await ask_gemini(http, "k", "gemini-test", "How is AAA?", [{"role": "user", "content": "hi"},
+                                                                              {"role": "assistant", "content": "hello"}])
+    out = asyncio.run(run())
+    assert out["answer"] == "**Facts** AAA closed at 129.90." and out["note"] is None
+    assert [(c["name"], c["ok"]) for c in out["tool_calls"]] == [("stock_analysis", True)]
+    first, second = sent
+    assert [c["role"] for c in first["contents"]] == ["user", "model", "user"] and "Mind" in first["systemInstruction"]["parts"][0]["text"]
+    assert second["contents"][-2]["parts"][0]["thoughtSignature"] == "sig"  # model turn sent back unedited
+    resp = second["contents"][-1]["parts"][0]["functionResponse"]
+    assert resp["id"] == "c1" and resp["name"] == "stock_analysis" and '"AAA"' in resp["response"]["result"]

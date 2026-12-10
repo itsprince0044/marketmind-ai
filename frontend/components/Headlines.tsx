@@ -1,11 +1,12 @@
 import Link from "next/link";
 import type { CorporateEvent, Headline } from "@/lib/api";
-import { ago, exchangeTime, sessionDate } from "@/lib/format";
+import { ago, exchangeTime, pct, sessionDate, tone } from "@/lib/format";
 import { CURRENCY, withMarket, type MarketCode } from "@/lib/market";
 
 const SOURCES: Record<string, string> = { yahoo_rss: "Yahoo Finance", google_news: "Google News", nasdaq: "Nasdaq", yahoo: "Yahoo Finance" };
 
-/** News headlines linking out to the publisher. Titles only: MarketMind doesn't copy or rate the articles. */
+/** Smart news list: each story with its picture, the stock it is about, that stock's last move, what the
+ * prediction agents say and any earnings nearby. Titles only: MarketMind doesn't copy or rate the articles. */
 export function HeadlineList({ items, market, showSymbol = true, empty }: {
   items: Headline[]; market: MarketCode; showSymbol?: boolean; empty: React.ReactNode;
 }) {
@@ -13,22 +14,77 @@ export function HeadlineList({ items, market, showSymbol = true, empty }: {
   return (
     <ul>
       {items.map((h) => (
-        <li key={h.id} className="border-b border-line/60 px-3 py-2.5 last:border-0">
-          <a href={h.url} target="_blank" rel="noopener noreferrer nofollow" className="leading-snug hover:text-accent">
-            {h.title}
+        <li key={h.id} className="flex gap-3 border-b border-line/60 px-3 py-3 last:border-0">
+          <a href={h.url} target="_blank" rel="noopener noreferrer nofollow" tabIndex={-1} aria-hidden="true" className="shrink-0">
+            <Thumb h={h} />
           </a>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
-            {showSymbol && h.symbol && (
-              <Link href={withMarket(`/stock/${h.symbol}`, market)} className="font-medium text-ink hover:text-accent">{h.symbol}</Link>
-            )}
-            {showSymbol && !h.symbol && <span className="rounded bg-raised px-1.5">Market</span>}
-            <span>{h.publisher}</span>
-            <time dateTime={h.published_at} title={exchangeTime(h.published_at, "UTC")}>{ago(h.published_at)}</time>
-            <span>via {SOURCES[h.source] ?? h.source}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+              <span className="font-medium text-ink/80">{h.publisher ?? SOURCES[h.source] ?? h.source}</span>
+              <span aria-hidden="true">·</span>
+              <time dateTime={h.published_at} title={exchangeTime(h.published_at, "UTC")}>{ago(h.published_at)}</time>
+            </div>
+            <a href={h.url} target="_blank" rel="noopener noreferrer nofollow"
+              className="mt-0.5 line-clamp-2 font-medium leading-snug hover:text-accent">
+              {h.title}
+            </a>
+            <Chips h={h} market={market} showSymbol={showSymbol} />
           </div>
         </li>
       ))}
     </ul>
+  );
+}
+
+function Thumb({ h }: { h: Headline }) {
+  const box = "h-[62px] w-[88px] rounded-md";
+  if (h.image_url) {
+    // eslint-disable-next-line @next/next/no-img-element -- publishers' images from any host; no-referrer keeps the page private
+    return <img src={h.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" className={`${box} bg-raised object-cover`} />;
+  }
+  const name = h.publisher ?? SOURCES[h.source] ?? h.source;
+  let hue = 0;
+  for (const c of name) hue = (hue * 31 + c.charCodeAt(0)) % 360;
+  return (
+    <div className={`${box} flex flex-col items-center justify-center gap-0.5 border border-line`}
+      style={{ background: `hsl(${hue} 45% 50% / 0.14)` }}>
+      <span className="text-lg font-semibold" style={{ color: `hsl(${hue} 55% 45%)` }}>{name.replace(/^www\./, "")[0]?.toUpperCase()}</span>
+      <span className="max-w-[80px] truncate text-[10px] text-muted">{name.replace(/^www\./, "")}</span>
+    </div>
+  );
+}
+
+const chip = "rounded px-1.5 py-0.5 text-xs";
+
+function Chips({ h, market, showSymbol }: { h: Headline; market: MarketCode; showSymbol: boolean }) {
+  const weekday = (d: string) => sessionDate(d).split(" ")[0];
+  const m = h.move, a = h.agents;
+  if (!h.symbol && !showSymbol) return null;
+  return (
+    <div className="num mt-1.5 flex flex-wrap items-center gap-1.5">
+      {!h.symbol ? (
+        <span className={`${chip} bg-raised text-muted`}>Market</span>
+      ) : (
+        <Link href={withMarket(`/stock/${h.symbol}`, market)}
+          className={`${chip} border border-line font-medium hover:border-accent hover:text-accent`}
+          title={m ? `${h.symbol} close-to-close change on ${sessionDate(m.session)}` : `Open ${h.symbol}`}>
+          {showSymbol && h.symbol}
+          {m && <span className={`${showSymbol ? "ml-1" : ""} ${tone(m.change_pct)}`}>{pct(m.change_pct, 1)} {weekday(m.session)}</span>}
+          {!showSymbol && !m && h.symbol}
+        </Link>
+      )}
+      {a && (a.bullish > 0 || a.bearish > 0) && (
+        <span className={`${chip} bg-raised text-muted`}
+          title={`Of the ${a.total} prediction agents in the week-ending ${sessionDate(a.as_of)} outlook: how many lean up or down on this stock. Leanings, not advice.`}>
+          Agents: <span className="text-up">{a.bullish} up</span> · <span className="text-down">{a.bearish} down</span>
+        </span>
+      )}
+      {h.earnings && (
+        <span className={`${chip} border border-accent/50 text-accent`} title="Earnings report date (from the Nasdaq calendar)">
+          Earnings {sessionDate(h.earnings).slice(0, -5)}
+        </span>
+      )}
+    </div>
   );
 }
 

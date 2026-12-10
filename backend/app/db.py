@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -17,6 +17,11 @@ def init_db() -> None:
     # shortcut: create_all only adds missing tables, never alters existing ones;
     # switch to Alembic migrations before the first change to an existing table.
     Base.metadata.create_all(get_engine())
+    # columns added after a table existed (no Alembic yet). Checked first: ALTER TABLE waits for every open
+    # transaction on the table, even when the column is already there.
+    if "image_url" not in {c["name"] for c in inspect(get_engine()).get_columns("headlines")}:
+        with get_engine().begin() as conn:
+            conn.execute(text("ALTER TABLE headlines ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000)"))
 
 
 def get_session() -> Iterator[Session]:

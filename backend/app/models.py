@@ -274,3 +274,47 @@ class Outlook(Base):
     payload: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+
+
+class WatchItem(Base):
+    """A stock a user follows. Alerts about it are worked out when the watchlist is read."""
+
+    __tablename__ = "watch_items"
+    __table_args__ = (UniqueConstraint("user_id", "market", "symbol"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    market: Mapped[str] = mapped_column(String(10))
+    symbol: Mapped[str] = mapped_column(String(20))
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PracticeAccount(Base):
+    """Pretend money for practising, one per user and market. Never connected to a real broker."""
+
+    __tablename__ = "practice_accounts"
+    __table_args__ = (UniqueConstraint("user_id", "market"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    market: Mapped[str] = mapped_column(String(10))
+    starting_cash: Mapped[float] = mapped_column(Float)
+    cash: Mapped[float] = mapped_column(Float)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    start_session: Mapped[date] = mapped_column(Date)  # the benchmark (index ETF) is measured from this close
+
+
+class PracticeTrade(Base):
+    """One pretend trade, filled at the latest stored close, with what the models said at that moment."""
+
+    __tablename__ = "practice_trades"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("practice_accounts.id", ondelete="CASCADE"), index=True)
+    symbol: Mapped[str] = mapped_column(String(20))
+    side: Mapped[str] = mapped_column(String(4))  # buy | sell
+    shares: Mapped[float] = mapped_column(Float)
+    price: Mapped[float] = mapped_column(Float)
+    session_date: Mapped[date] = mapped_column(Date)  # the close it filled at
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    context: Mapped[dict] = mapped_column(JSON)  # daily model chance and range, agents' votes, typical move

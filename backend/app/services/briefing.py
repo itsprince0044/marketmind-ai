@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.forecasting.service import latest_backtests, live_performance, primary_model
 from app.markets import MARKETS
-from app.models import Instrument, Outlook, Prediction
+from app.models import Instrument, Outlook, Prediction, PriceBar
 from app.services.feeds import list_events, story_context
 
 TOP = 5
@@ -119,3 +119,92 @@ def _summary(b: dict) -> list[str]:
         names = ", ".join(e["symbol"] for e in b["earnings"][:5])
         lines.append(f"Earnings soon: {names}. Reports can move a stock sharply either way; the models don't use them.")
     return lines
+
+
+# ---------- one stock, in plain words ----------
+
+def after_days_like(closes: list[float], years: int = 5) -> dict | None:
+    """Over the last `years`, after days that moved at least as much as the latest day in the same direction:
+    how often the next day closed higher, against how often any day did. Counts, not a forecast."""
+    c = closes[-(252 * years + 2):]
+    r = [c[i] / c[i - 1] - 1 for i in range(1, len(c))]
+    if len(r) < 260:
+        return None
+    today, past = r[-1], r[:-1]
+    if abs(today) < 0.005:
+        return None  # a quiet day: "days like this" would be most days
+    nxt = [past[i + 1] for i in range(len(past) - 1) if (past[i] <= today if today < 0 else past[i] >= today)]
+    if len(nxt) < 10:
+        return None
+    return {"days": len(nxt), "next_up": round(sum(x > 0 for x in nxt) / len(nxt), 3),
+            "all_up": round(sum(x > 0 for x in past) / len(past), 3), "years": round(len(past) / 252, 1)}
+
+
+def stock_note(session: Session, symbol: str, now: datetime, market: str = "US") -> dict:
+    """A few plain sentences about one stock: what happened, how unusual it was, what the models say (with their
+    record), what a normal day means in money, and what's coming up. Built from stored data only."""
+    symbol = symbol.upper()
+    inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
+    if not inst:
+        return {"available": False, "reason": f"{symbol} is not stored for this market."}
+    rows = session.execute(select(PriceBar.session_date, PriceBar.close).where(PriceBar.instrument_id == inst.id)
+                           .order_by(PriceBar.session_date)).all()
+    if len(rows) < 22:
+        return {"available": False, "reason": "Not enough price history yet."}
+    closes = [c for _, c in rows]
+    day, close, move = rows[-1][0], closes[-1], (closes[-1] / closes[-2] - 1) * 100
+    rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - 20, len(closes))]
+    typical = (sum(x * x for x in rets) / len(rets)) ** 0.5 * 100  # recent typical daily move, in %
+    lines: list[dict] = []
+
+    size = "a big move for it" if abs(move) > 2 * typical else "a normal-sized move for it" if abs(move) > 0.5 * typical else "a quiet day for it"
+    idx = story_context(session, market, {MARKETS[market].index_proxy}).get(MARKETS[market].index_proxy, {}).get("move")
+    vs = ""
+    if idx and idx["session"] == str(day) and symbol != MARKETS[market].index_proxy:
+        vs = f", while the market ({MARKETS[market].index_proxy}) {'rose' if idx['change_pct'] >= 0 else 'fell'} {abs(idx['change_pct']):.1f}%"
+    lines.append({"kind": "what", "text": f"On {nice(day)} {symbol} {'rose' if move >= 0 else 'fell'} {abs(move):.1f}% to "
+                  f"{close:,.2f}{vs}. Its typical daily move lately is about {typical:.1f}%, so this was {size}."})
+
+    hist = after_days_like(closes)
+    if hist:
+        lines.append({"kind": "history", "text": f"In the last {hist['years']:g} years, {symbol} had {hist['days']} days that "
+                      f"{'fell' if move < 0 else 'rose'} at least this much. The next day it closed higher "
+                      f"{hist['next_up']:.0%} of the time, against {hist['all_up']:.0%} on an average day. "
+                      f"{'About the same: history gives no real edge here.' if abs(hist['next_up'] - hist['all_up']) < 0.06 else 'A difference, but past counts are not a promise.'}"})
+
+    backtests = latest_backtests(session, market)
+    primary = primary_model(backtests) if backtests else None
+    p = session.scalar(select(Prediction).where(Prediction.instrument_id == inst.id, Prediction.model_version == primary)
+                       .order_by(Prediction.target_session.desc()).limit(1)) if primary else None
+    if p and p.target_session > day:
+        bt = backtests[primary]["overall"]
+        lines.append({"kind": "model", "text": f"For {nice(p.target_session)} the daily model gives a {p.p_up:.0%} chance of "
+                      f"closing higher ({lean(p.p_up)}), and a 90% range of {p.range_low:,.2f} to {p.range_high:,.2f}. Its "
+                      f"direction calls have been right {bt['accuracy']:.0%} of the time (saying \"up\" every day: "
+                      f"{bt['naive_accuracy']:.0%}); its ranges held {bt['range_coverage_90']:.0%} of the time."})
+        half = (p.range_high - p.range_low) / 2 / p.last_close
+        lines.append({"kind": "money", "text": f"In money: on 9 days in 10, 1,000 invested in {symbol} would end the day "
+                      f"between about {1000 * (1 - half):,.0f} and {1000 * (1 + half):,.0f}. Only put in what you can "
+                      f"watch swing like that."})
+
+    if market == "US":
+        row = session.scalar(select(Outlook).order_by(Outlook.as_of.desc()).limit(1))
+        s = (row.payload.get("stocks") or {}).get(symbol) if row else None
+        if s:
+            n = len(row.payload["agents"])
+            lines.append({"kind": "model", "text": f"This week ({nice(row.payload['as_of'])} to {nice(row.payload['window_end'])}), "
+                          f"{len(s['bullish'])} of {n} agents lean up and {len(s['bearish'])} lean down. Overall the judge ranks it "
+                          f"{s['rank']} of {row.payload['stocks_scored']} (1 = most likely to beat the market). The agents have not beaten the index reliably."})
+
+    events = list_events(session, market, now.date(), now.date() + timedelta(days=30), symbol)
+    earn = next((e for e in events if e["kind"] == "earnings"), None)
+    if earn:
+        t = earn["details"].get("timing")
+        lines.append({"kind": "when", "text": f"Earnings on {nice(earn['date'])}{f', {t}' if t else ''}. Stocks often move "
+                      f"much more than usual on report days, in either direction; the models don't know the results."})
+    div = next((e for e in events if e["kind"] == "ex_dividend"), None)
+    if div and div["amount"] is not None:
+        lines.append({"kind": "when", "text": f"Goes ex-dividend on {nice(div['date'])}: own it before that day to get "
+                      f"the {div['amount']:g} per share payout."})
+    return {"available": True, "symbol": symbol, "as_of_session": str(day), "lines": lines,
+            "disclaimer": "Plain-words summary of stored data and model leanings. Not investment advice."}

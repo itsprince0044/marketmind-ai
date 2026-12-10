@@ -357,3 +357,26 @@ export type Briefing =
       summary: string[]; disclaimer: string;
     };
 export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type StockNote =
+  | { available: false; reason: string }
+  | { available: true; symbol: string; as_of_session: string; disclaimer: string;
+      lines: { kind: "what" | "history" | "model" | "money" | "when"; text: string }[] };
+
+export type WatchAlert = { kind: "earnings" | "dividend" | "big_move" | "outside_range"; level: "watch" | "info"; date: string; text: string };
+export type Watchlist = {
+  market: string;
+  alerts: (WatchAlert & { symbol?: string })[];
+  items: { symbol: string; close: number | null; session: string | null; alerts: number;
+    move: { session: string; change_pct: number } | null; agents: { total: number; bullish: number; bearish: number } | null;
+    next: { session: string; p_up: number; range: [number, number] } | null }[];
+};
+export type Practice = {
+  market: string; starting_cash: number; cash: number; invested: number; total: number; gain: number; gain_pct: number;
+  started_at: string; note: string;
+  benchmark: { symbol: string; from: string; value: number } | null;
+  positions: { symbol: string; shares: number; avg_cost: number; price: number | null; session: string | null;
+    value: number | null; gain: number | null; gain_pct: number | null; normal_day_swing: number | null }[];
+  trades: { id: number; symbol: string; side: "buy" | "sell"; shares: number; price: number; session: string; made_at: string;
+    context: { forecast?: { for: string; p_up: number; range: [number, number] }; agents?: { total: number; bullish: number; bearish: number };
+      move?: { change_pct: number } } }[];
+};

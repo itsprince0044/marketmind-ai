@@ -26,7 +26,7 @@ def test_mcp_lists_tools_with_schemas():
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"market_overview", "search_stocks", "stock_analysis", "scan_stocks", "stock_news",
                           "forecast_report", "daily_briefing", "weekly_outlook", "latest_headlines",
-                          "earnings_calendar", "model_accuracy", "app_guide"}
+                          "earnings_calendar", "model_accuracy", "app_guide", "stock_summary"}
     assert "gainers" in tools["scan_stocks"].input_schema["properties"]["signal"]["enum"]
     assert tools["stock_analysis"].input_schema["required"] == ["symbol"]
 
@@ -188,3 +188,20 @@ def test_gemini_runs_tools_and_reports_trace(stored):
     assert second["contents"][-2]["parts"][0]["thoughtSignature"] == "sig"  # model turn sent back unedited
     resp = second["contents"][-1]["parts"][0]["functionResponse"]
     assert resp["id"] == "c1" and resp["name"] == "stock_analysis" and '"AAA"' in resp["response"]["result"]
+
+
+def test_after_days_like_counts_only_bigger_moves_the_same_way():
+    from app.services.briefing import after_days_like
+    closes = [100.0]
+    for i in range(400):  # SYNTHETIC: every 10th day falls 3% and the next day rises; other days +0.1%
+        closes.append(closes[-1] * (0.97 if i % 10 == 0 else 1.001))
+    closes.append(closes[-1] * 0.971)  # today: -2.9%, so every -3% day counts
+    h = after_days_like(closes)
+    assert h["days"] == 40 and h["next_up"] == 1.0 and h["all_up"] > 0.85
+    assert after_days_like(closes[:-1] + [closes[-2] * 1.001]) is None  # a quiet day: no comparison
+
+
+def test_stock_note_endpoint(stored):
+    body = TestClient(app).get("/api/v1/stocks/AAA/note").json()
+    assert body["available"] and body["lines"][0]["kind"] == "what" and "AAA rose" in body["lines"][0]["text"]
+    assert TestClient(app).get("/api/v1/stocks/ZZZ/note").json()["available"] is False

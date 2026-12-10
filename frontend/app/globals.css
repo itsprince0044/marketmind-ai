@@ -86,6 +86,38 @@ body {
   .mm-ring, .mm-runner { display: none; }
 }
 
+/* ---------- signed-in app: slow market backdrop, page entrances, live-feeling panels ---------- */
+@keyframes mm-drift { to { transform: translateX(-50%); } }
+@keyframes mm-run { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes mm-float-a { 50% { transform: translate(60px, 40px); } }
+@keyframes mm-float-b { 50% { transform: translate(-50px, -60px); } }
+@keyframes mm-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes mm-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.mm-drift { opacity: 0.1; animation: mm-drift 240s linear infinite; }
+:root[data-theme="dark"] .mm-drift { opacity: 0.16; }
+.mm-run { stroke-dasharray: 3 97; animation: mm-run 14s linear infinite; filter: drop-shadow(0 0 4px var(--accent)); }
+.mm-glow-a { animation: mm-float-a 26s ease-in-out infinite; }
+.mm-glow-b { animation: mm-float-b 32s ease-in-out infinite; }
+.mm-grid {
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px; opacity: 0.35;
+  mask-image: radial-gradient(ellipse at 50% 0%, black, transparent 75%);
+}
+/* every page's sections slide in one after another */
+.mm-page > * > * { animation: mm-enter 0.5s ease-out both; }
+.mm-page > * > *:nth-child(2) { animation-delay: 60ms; } .mm-page > * > *:nth-child(3) { animation-delay: 120ms; }
+.mm-page > * > *:nth-child(4) { animation-delay: 180ms; } .mm-page > * > *:nth-child(5) { animation-delay: 240ms; }
+.mm-page > * > *:nth-child(n+6) { animation-delay: 300ms; }
+.mm-lift { transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
+.mm-lift:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--ink) 35%, transparent); }
+.mm-pulse { animation: mm-pulse 1.8s ease-out infinite; }
+.mm-live { position: relative; }
+.mm-live::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--up); animation: mm-ring 2s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .mm-drift, .mm-run, .mm-glow-a, .mm-glow-b, .mm-page > * > *, .mm-pulse, .mm-live::before { animation: none; }
+  .mm-lift:hover { transform: none; }
+}
+
 /* Mind, the assistant character: floats, blinks, glances; orbits while thinking. */
 @keyframes mind-float { 50% { transform: translateY(-5px); } }
 @keyframes mind-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }

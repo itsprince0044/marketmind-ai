@@ -22,16 +22,22 @@ export function MarketSwitcher() {
   );
 }
 
-const NAV = [["/", "Dashboard"], ["/scanner", "Scanner"], ["/news", "News"], ["/calendar", "Calendar"], ["/accuracy", "Forecasts"], ["/assistant", "Assistant"]];
+const NAV = [["/", "Dashboard"], ["/scanner", "Scanner"], ["/news", "News"], ["/calendar", "Calendar"], ["/accuracy", "Forecasts"], ["/watchlist", "Watchlist"], ["/practice", "Practice"], ["/assistant", "Assistant"]];
 
 /** Main navigation; keeps the selected market across pages. */
-export function MainNav() {
+export function MainNav({ alerts = 0 }: { alerts?: number }) {
   const market = marketOf(Object.fromEntries(useSearchParams()));
   return (
     <nav className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
       {NAV.map(([href, label]) => (
         <Link key={href} href={market === "US" ? href : `${href}?market=${market}`}
-          className="hover:text-ink">{label}</Link>
+          className="inline-flex items-center gap-1 hover:text-ink">
+          {label}
+          {href === "/watchlist" && alerts > 0 && (
+            <span className="mm-pulse num rounded-full bg-accent px-1.5 text-[10px] font-semibold leading-4 text-bg"
+              aria-label={`${alerts} alert${alerts === 1 ? "" : "s"}`}>{alerts}</span>
+          )}
+        </Link>
       ))}
     </nav>
   );

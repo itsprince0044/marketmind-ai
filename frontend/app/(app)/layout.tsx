@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { LogoMark } from "@/components/Logo";
 import { MainNav, MarketSwitcher } from "@/components/MarketSwitcher";
+import { MarketBackdrop } from "@/components/MarketBackdrop";
+import { Tape } from "@/components/Tape";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { api, type User } from "@/lib/api";
 import { signOut } from "@/lib/auth-actions";
@@ -19,6 +21,7 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
   // the real check: the proxy only saw that a cookie exists; this asks the backend whether it is a live session
   const me = await api<User>("/api/v1/auth/me");
   if (!me.ok) redirect("/welcome");
+  const alerts = await api<{ count: number }>("/api/v1/watchlist/alerts/count");
 
   return (
     <>
@@ -29,7 +32,7 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
             <span>Market<span className="text-accent">Mind</span></span>
           </Link>
           <Suspense fallback={<nav className="h-5 w-72" />}>
-            <MainNav />
+            <MainNav alerts={alerts.ok ? alerts.data.count : 0} />
             <MarketSwitcher />
           </Suspense>
           <div className="ml-auto flex w-full items-center gap-2 sm:w-auto">
@@ -51,8 +54,10 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
             </form>
           </div>
         </div>
+        <Suspense fallback={<div className="h-[29px] border-t border-line/60" />}><Tape compact /></Suspense>
       </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
+      <MarketBackdrop />
+      <main className="mm-page mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
       <footer className="border-t border-line px-4 py-4 text-center text-xs text-muted">
         End-of-day market data (US, UK, India). For research only, not investment advice. Charts by TradingView Lightweight Charts.
       </footer>

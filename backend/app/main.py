@@ -539,6 +539,94 @@ def briefing(session: Annotated[Session, Depends(get_session)], market: MarketCo
     return daily_briefing(session, datetime.now(timezone.utc), market)
 
 
+@app.get("/api/v1/stocks/{symbol}/note")
+def stock_note_endpoint(
+    symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+    session: Annotated[Session, Depends(get_session)],
+    market: MarketCode = "US",
+) -> dict:
+    """One stock in plain words: what happened, how unusual it was, what the models say with their record,
+    what a normal day means in money, and upcoming earnings or dividends. Stored data only: no AI cost."""
+    from app.services.briefing import stock_note
+
+    return stock_note(session, symbol, datetime.now(timezone.utc), market)
+
+
+def signed_in(request: Request):
+    """The signed-in user; personal data (watchlist, practice) always needs one, even with AUTH_REQUIRED off."""
+    user = getattr(request.state, "user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to use MarketMind")
+    return user
+
+
+@app.get("/api/v1/watchlist")
+def get_watchlist(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """The user's followed stocks with their latest move and next forecast, plus alerts: earnings and ex-dividend
+    dates within a week, unusually big moves, and closes outside the forecast range."""
+    from app.services.watchlist import watchlist
+    return watchlist(session, signed_in(request).id, market, datetime.now(timezone.utc))
+
+
+@app.get("/api/v1/watchlist/alerts/count")
+def watchlist_alert_count(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict:
+    """How many watchlist alerts the user has across all markets (the menu badge). 0 when nobody is signed in,
+    so the menu never bounces a page to sign-in (that would loop when AUTH_REQUIRED is off)."""
+    from app.services.watchlist import alert_count
+    user = getattr(request.state, "user", None)
+    return {"count": alert_count(session, user.id, datetime.now(timezone.utc)) if user else 0}
+
+
+@app.post("/api/v1/watchlist", status_code=204)
+def watch(request: Request, session: Annotated[Session, Depends(get_session)],
+          symbol: Annotated[str, Body(pattern=r"^[A-Za-z0-9.\-]{1,10}$")], market: Annotated[MarketCode, Body()] = "US") -> None:
+    from app.services.watchlist import WatchError, add
+    try:
+        add(session, signed_in(request).id, market, symbol)
+    except WatchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.delete("/api/v1/watchlist/{market}/{symbol}", status_code=204)
+def unwatch(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode,
+            symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")]) -> None:
+    from app.services.watchlist import remove
+    remove(session, signed_in(request).id, market, symbol)
+
+
+@app.get("/api/v1/practice")
+def get_practice(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """The user's practice portfolio (pretend money, real stored prices): cash, positions, gains, how much a normal
+    day swings each position, the index bought on the start day for comparison, and every trade with what the
+    models said when it was made."""
+    from app.services.practice import portfolio
+    return portfolio(session, signed_in(request).id, market, datetime.now(timezone.utc))
+
+
+@app.post("/api/v1/practice/trade")
+def practice_trade(request: Request, session: Annotated[Session, Depends(get_session)],
+                   symbol: Annotated[str, Body(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+                   side: Annotated[Literal["buy", "sell"], Body()], market: Annotated[MarketCode, Body()] = "US",
+                   amount: Annotated[float | None, Body(gt=0, le=1e9)] = None,
+                   shares: Annotated[float | None, Body(gt=0, le=1e9)] = None) -> dict:
+    """Buy with an amount of pretend money, or sell shares (all of them when no number is given)."""
+    from app.services.practice import PracticeError, portfolio, trade
+    user, now = signed_in(request), datetime.now(timezone.utc)
+    try:
+        trade(session, user.id, market, symbol, side, now, amount=amount, shares=shares)
+    except PracticeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return portfolio(session, user.id, market, now)
+
+
+@app.post("/api/v1/practice/reset", status_code=204)
+def practice_reset(request: Request, session: Annotated[Session, Depends(get_session)],
+                   market: Annotated[MarketCode, Body(embed=True)] = "US") -> None:
+    """Start over with fresh pretend cash; past practice trades for this market are deleted."""
+    from app.services.practice import reset
+    reset(session, signed_in(request).id, market)
+
+
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=8000)

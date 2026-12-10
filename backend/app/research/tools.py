@@ -113,6 +113,14 @@ def daily_briefing(market: Market = "US") -> dict[str, Any]:
     return _run(lambda s: build(s, datetime.now(timezone.utc), market))
 
 
+def stock_summary(symbol: str, market: Market = "US") -> dict[str, Any]:
+    """One stock in plain words, ready to explain to a beginner: its last move and how unusual it was, how it
+    behaved after similar days over 5 years (counts), the daily model's chance and 90% range with its record,
+    what a normal day means for 1,000 invested, the weekly agents' votes, and upcoming earnings or dividends."""
+    from app.services.briefing import stock_note
+    return _run(lambda s: stock_note(s, symbol, datetime.now(timezone.utc), market))
+
+
 def weekly_outlook(symbol: str | None = None) -> dict[str, Any]:
     """The weekly outlook (US, S&P 500 only): 11 prediction agents (trend, momentum, value, earnings surprise,
     LightGBM, ...) and a judge rank every stock for the next 5 trading days. Without a symbol: the judge's lean-up
@@ -147,6 +155,10 @@ APP_GUIDE = {
     "Dashboard (/)": "Market summary for the chosen market, this week's outlook from the 11 agents, latest headlines, "
                      "coming earnings and dividends.",
     "Assistant (/assistant)": "This page: today's briefing, the prediction models and their records, and chat with Mind.",
+    "Watchlist (/watchlist)": "Follow stocks (the Watch button on any stock page) and get alerts: earnings and ex-dividend "
+                              "dates within a week, unusually big moves, closes outside the model's expected range.",
+    "Practice (/practice)": "Pretend-money portfolio (10,000 to start) at real closing prices: buy from any stock page, see "
+                            "gains, what a normal day swings each position, and how you compare with buying the index.",
     "Scanner (/scanner)": "Filter stored stocks by signals (unusual moves, most active, RSI, crossovers, 52-week highs...).",
     "News (/news)": "Headlines with each story's stock, its last move and the agents' votes; SEC filings tab for US stocks.",
     "Calendar (/calendar)": "Earnings and ex-dividend dates.",
@@ -162,5 +174,5 @@ def app_guide() -> dict[str, Any]:
     return {"pages": APP_GUIDE, "retrieved_at": datetime.now(timezone.utc).isoformat()}
 
 
-TOOLS = [daily_briefing, weekly_outlook, market_overview, search_stocks, stock_analysis, scan_stocks, forecast_report,
+TOOLS = [daily_briefing, stock_summary, weekly_outlook, market_overview, search_stocks, stock_analysis, scan_stocks, forecast_report,
          stock_news, latest_headlines, earnings_calendar, model_accuracy, app_guide]

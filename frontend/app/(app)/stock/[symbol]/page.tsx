@@ -6,7 +6,8 @@ import { NewsList } from "@/components/NewsList";
 import { AgentTable } from "@/components/OutlookSection";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockAgents, type StockForecast } from "@/lib/api";
+import { api, type Bar, type Daily, type CalendarResponse, type HeadlinesResponse, type NewsResponse, type StockAgents, type StockForecast, type StockNote, type Watchlist } from "@/lib/api";
+import { practiceTrade, toggleWatch } from "@/lib/personal-actions";
 import { compact, num, pct, sessionDate, tone } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
 
@@ -61,6 +62,10 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </p>
       </div>
 
+      <Suspense fallback={<div className="h-9" />}>
+        <StockActions symbol={meta.symbol} market={market} error={typeof sp.error === "string" ? sp.error : null} />
+      </Suspense>
+
       {v.calendar_warning && <Notice kind="warn">{v.calendar_warning}</Notice>}
       {(v.is_stale || meta.refresh_error) && !v.calendar_warning && (
         <Notice kind="warn">
@@ -89,6 +94,10 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
       >
         <PriceChart bars={bars} />
       </Panel>
+
+      <Suspense fallback={<Panel title="Today in plain words"><p className="px-3 py-4 text-muted">Reading the day…</p></Panel>}>
+        <StockNotePanel symbol={meta.symbol} market={market} />
+      </Suspense>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Key statistics">
@@ -192,6 +201,64 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
       </div>
       </details>
     </div>
+  );
+}
+
+/** Follow the stock (alerts) or try it with pretend money, right where the user is looking. */
+async function StockActions({ symbol, market, error }: { symbol: string; market: MarketCode; error: string | null }) {
+  const w = await api<Watchlist>(`/api/v1/watchlist?${marketQuery(market).slice(1)}`);
+  const watching = w.ok && w.data.items.some((i) => i.symbol === symbol);
+  const back = withMarket(`/stock/${symbol}`, market);
+  return (
+    <div className="space-y-2">
+      {error && <Notice>{error}</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        <form action={toggleWatch}>
+          <input type="hidden" name="symbol" value={symbol} />
+          <input type="hidden" name="market" value={market} />
+          <input type="hidden" name="watching" value={watching ? "1" : "0"} />
+          <input type="hidden" name="back" value={back} />
+          <button className={`rounded border px-3 py-1.5 text-sm ${watching ? "border-accent bg-accent/10 text-accent" : "border-line hover:border-accent hover:text-accent"}`}>
+            {watching ? "★ Watching" : "☆ Watch for alerts"}
+          </button>
+        </form>
+        <form action={practiceTrade} className="flex items-center gap-1">
+          <input type="hidden" name="symbol" value={symbol} />
+          <input type="hidden" name="market" value={market} />
+          <input type="hidden" name="side" value="buy" />
+          <input type="hidden" name="back" value={withMarket("/practice", market)} />
+          <label htmlFor="pr-amt" className="sr-only">Pretend amount</label>
+          <input id="pr-amt" name="amount" type="number" min="1" step="any" defaultValue={1000}
+            className="num w-24 rounded border border-line bg-panel px-2 py-1.5 text-sm focus:border-accent focus:outline-none" />
+          <button className="rounded border border-line px-3 py-1.5 text-sm hover:border-up hover:text-up">Practice buy</button>
+        </form>
+        <span className="text-xs text-muted">Pretend money only · <Link href={withMarket("/practice", market)} className="hover:text-ink">your practice →</Link></span>
+      </div>
+    </div>
+  );
+}
+
+const NOTE_LABEL: Record<string, [string, string]> = {
+  what: ["What happened", "text-ink"], history: ["Past 5 years", "text-ink"], model: ["What the models say", "text-accent"],
+  money: ["What it means in money", "text-ink"], when: ["When to watch", "text-accent"],
+};
+
+async function StockNotePanel({ symbol, market }: { symbol: string; market: MarketCode }) {
+  const res = await api<StockNote>(`/api/v1/stocks/${encodeURIComponent(symbol)}/note?${marketQuery(market)}`);
+  if (!res.ok || !res.data.available) return null;
+  const n = res.data;
+  return (
+    <Panel title="Today in plain words" right={<Link href="/assistant" className="text-xs text-accent hover:underline">Ask Mind →</Link>}>
+      <dl className="divide-y divide-line/60">
+        {n.lines.map((l) => (
+          <div key={l.text} className="grid gap-1 px-3 py-2.5 sm:grid-cols-[11rem_1fr]">
+            <dt className={`text-xs font-medium uppercase tracking-wide ${NOTE_LABEL[l.kind][1]}`}>{NOTE_LABEL[l.kind][0]}</dt>
+            <dd className="leading-relaxed">{l.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">{n.disclaimer}</p>
+    </Panel>
   );
 }
 

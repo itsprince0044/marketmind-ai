@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8010";
 export const SESSION_COOKIE = "mm_session";
+const OFFLINE = "MarketMind's data service is briefly offline. Please try again in a couple of minutes.";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
@@ -16,9 +17,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<Result<T
   try {
     res = await fetch(BASE + path, { ...init, headers });
   } catch {
-    return { ok: false, status: 0, error: `Backend unreachable at ${BASE}. Is uvicorn running?` };
+    console.error(`Backend unreachable at ${BASE}`); // server log only: visitors never see the address
+    return { ok: false, status: 0, error: OFFLINE };
   }
   const body = await res.json().catch(() => null);
+  if (!body && res.status >= 502) return { ok: false, status: res.status, error: OFFLINE }; // tunnel or proxy page
   if (res.status === 401 && !path.startsWith("/api/v1/auth/")) redirect("/welcome"); // signed out or expired
   if (!res.ok) {
     const detail = body?.detail;

@@ -1,0 +1,42 @@
+# Server version of MarketMind: adds a database password and HTTPS, and opens only ports 80/443.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs a .env file next to this one with DOMAIN and POSTGRES_PASSWORD (see docs/DEPLOY.md).
+
+x-db-url: &db_url postgresql+psycopg://prince:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/marketmind
+
+services:
+  db:
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports: !reset []
+
+  api:
+    environment:
+      DATABASE_URL: *db_url
+      APP_URL: https://${DOMAIN:?set DOMAIN in .env}
+    ports: !reset []
+
+  scheduler:
+    environment:
+      DATABASE_URL: *db_url
+      APP_URL: https://${DOMAIN}
+
+  web:
+    ports: !reset []
+
+  caddy:  # HTTPS in front of the website; gets and renews the certificate by itself
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on: [web]
+    restart: unless-stopped
+
+volumes:
+  caddy_data:

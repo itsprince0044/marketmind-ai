@@ -6,7 +6,8 @@ name: marketmind
 
 x-backend: &backend
   build: ./backend
-  env_file: ./backend/.env
+  env_file:
+    - { path: ./backend/.env, required: false }   # API keys; everything except the chat works without it
   environment:
     DATABASE_URL: postgresql+psycopg://prince@db/marketmind
   volumes:
@@ -25,11 +26,13 @@ services:
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./data:/docker-entrypoint-initdb.d:ro   # a copy made by pack.sh loads itself, only when the database is new
     ports:
-      - "127.0.0.1:5432:5432"   # so tests and research scripts on the Mac still reach localhost/marketmind
+      - "127.0.0.1:${DB_PORT:-5432}:5432"   # so tests and research scripts on the Mac still reach localhost/marketmind
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "prince", "-d", "marketmind"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prince", "-d", "marketmind"]   # TCP opens only once the data has loaded
       interval: 5s
+      start_period: 15m
       retries: 20
     restart: unless-stopped
 

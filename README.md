@@ -43,6 +43,11 @@ Architecture, data provider choice, database plan, milestones and risks: [docs/A
   Answers separate facts, interpretation and model forecasts, and list every tool call with the
   time the data was read. The tools never call data providers or change the database.
 
+## Run it on another computer
+
+`./pack.sh` makes one zip with the app, its data and the demo account. The other computer only needs Docker
+Desktop and `docker compose up -d --build`. Steps: [docs/ANOTHER-COMPUTER.md](docs/ANOTHER-COMPUTER.md).
+
 ## Setup
 
 Requires Python 3.11+ and a running PostgreSQL.

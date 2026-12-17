@@ -9,3 +9,7 @@ __pycache__/
 # local test-admin login (never commit)
 ADMIN-TEST-LOGIN.txt
 research_cache/
+
+# copy for another computer (pack.sh)
+data/
+MarketMind-copy.zip

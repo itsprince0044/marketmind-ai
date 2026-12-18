@@ -49,6 +49,19 @@ def test_health_from_filings(stored):
     assert insights.health(stored, "BBB")["checks"][0]["key"] == "dividend"  # no filings: price checks only
 
 
+def test_no_price_to_profit_from_an_old_share_count(stored):
+    f = insights.SEC_CACHE / "AAA.json"
+    f.write_text(json.dumps(json.loads(f.read_text()) | {"shares": [["2015-12-31", 100, "x"]]}))
+    insights._sec.cache_clear()
+    assert "price" not in {c["key"] for c in insights.health(stored, "AAA")["checks"]}
+
+
+def test_share_class_symbols_find_their_files(tmp_path, monkeypatch):
+    (tmp_path / "BRK-B.json").write_text('{"cik": "1"}')
+    monkeypatch.setattr(insights, "SEC_CACHE", tmp_path)
+    assert insights.sec_facts("BRK.B") == {"cik": "1"}
+
+
 def test_heatmap_and_why(stored):
     h = insights.heatmap(stored)
     assert {t["group"] for t in h["tiles"]} == {"Semiconductors", "Banks & lending"}

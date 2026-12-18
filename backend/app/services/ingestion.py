@@ -16,6 +16,16 @@ log = logging.getLogger(__name__)
 
 OVERLAP_SESSIONS = 5  # re-fetch this many stored sessions to detect splits/corrections
 MAX_CLOSE_DRIFT = 0.005  # 0.5%: stored vs re-fetched close beyond this means history was adjusted
+MAX_JUMP = 4  # a close 4x up or down in one session is a provider error (a missed split or unit change)
+
+
+def trim_broken_history(bars: list) -> list:
+    """Keep only the bars after the last impossible one-day jump: prices before it are on a different scale.
+    shortcut: a real 75% drop (KDP's 2018 special dividend) also cuts the older history, if loaded in full after it."""
+    for i in range(len(bars) - 1, 0, -1):
+        if not 1 / MAX_JUMP < bars[i].close / bars[i - 1].close < MAX_JUMP:
+            return bars[i:]
+    return bars
 
 
 def get_or_create_instrument(session: Session, symbol: str, market: str) -> Instrument:
@@ -65,6 +75,10 @@ def ingest_symbol(
             raw = provider.daily_history(symbol, None, None, 5000, params)
             bars, report = validate_daily_bars(raw.rows, calendar_code, now=now)
             session.execute(delete(PriceBar).where(PriceBar.instrument_id == inst.id))
+
+        if run.mode != "incremental" and len(kept := trim_broken_history(bars)) < len(bars):
+            log.warning("%s: dropped %d bars before the price jump on %s", symbol, len(bars) - len(kept), kept[0].date)
+            bars = kept
 
         if bars:
             stmt = insert(PriceBar).values([

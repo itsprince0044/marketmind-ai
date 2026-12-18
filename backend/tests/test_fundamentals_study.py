@@ -1,6 +1,9 @@
+from datetime import date
+
 import pandas as pd
 import pytest
 
+from app.providers.base import ProviderError
 from app.studies import fundamentals as fu
 
 
@@ -46,3 +49,24 @@ def test_features_use_only_filed_numbers_and_split_consistent_market_cap():
     assert f["bm"].iloc[1] == pytest.approx(1.25)
     assert f["ey"].iloc[1] == pytest.approx(100 / 400)
     assert f["bm"].iloc[2] == pytest.approx(500 / (20 * 22))  # after the split: 20 shares x $22
+
+
+def test_failed_refresh_keeps_good_filings(tmp_path, monkeypatch):
+    class Sec:
+        def __init__(self, _): pass
+        def company_for(self, t):
+            raise ProviderError("gone", status_code=404) if t == "NEW" else ProviderError("SEC EDGAR is unreachable")
+
+    monkeypatch.setattr(fu, "SecEdgarProvider", Sec)
+    monkeypatch.setattr(fu, "SEC_CACHE", tmp_path)
+    monkeypatch.setattr(fu, "SPLIT_CACHE", tmp_path / "splits")
+    m = pd.DataFrame({"ticker": ["GOOD", "DOWN", "NEW"], "name": "x", "start": None, "end": date.max})
+    (tmp_path / "splits").mkdir()
+    for t in m["ticker"]:
+        (tmp_path / "splits" / f"{t}.json").write_text("[]")
+    (tmp_path / "GOOD.json").write_text('{"cik": "1"}')
+    stats = fu.fetch_all("x", pause=0, refresh_days=-1, m=m, tickers=set(m["ticker"]))
+    assert (tmp_path / "GOOD.json").read_text() == '{"cik": "1"}'  # outage: old data stays
+    assert not (tmp_path / "DOWN.json").exists()  # outage, nothing stored: asked again next run
+    assert "gone" in (tmp_path / "NEW.json").read_text()  # a real "no such company" is remembered
+    assert (stats["sec_ok"], stats["sec_missing"]) == (1, 2)

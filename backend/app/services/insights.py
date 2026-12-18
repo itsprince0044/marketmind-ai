@@ -61,16 +61,21 @@ def fill_profiles(session: Session, provider, limit: int = 600) -> int:
 
 # ---------- health snapshot ----------
 
+def _cached(folder: Path, symbol: str) -> Path:
+    """Filings and splits are saved with a dash for share classes (BRK-B); the app's symbols use a dot (BRK.B)."""
+    return folder / f"{symbol.upper().replace('.', '-')}.json"
+
+
 @lru_cache(maxsize=1024)
 def _sec(symbol: str, mtime: float) -> dict | None:  # mtime in the key: a refreshed file is re-read
     try:
-        return json.loads((SEC_CACHE / f"{symbol}.json").read_text())
+        return json.loads(_cached(SEC_CACHE, symbol).read_text())
     except (OSError, ValueError):
         return None
 
 
 def sec_facts(symbol: str) -> dict | None:
-    p = SEC_CACHE / f"{symbol.upper()}.json"
+    p = _cached(SEC_CACHE, symbol)
     return _sec(symbol.upper(), p.stat().st_mtime) if p.exists() else None
 
 
@@ -86,7 +91,7 @@ def _years(rows: list) -> list[tuple[date, date, float]]:
 
 def _splits_after(symbol: str, day: date) -> float:
     try:
-        events = json.loads((SPLIT_CACHE / f"{symbol}.json").read_text())
+        events = json.loads(_cached(SPLIT_CACHE, symbol).read_text())
     except (OSError, ValueError):
         return 1.0
     f = 1.0
@@ -149,7 +154,8 @@ def health(session: Session, symbol: str, market: str = "US") -> dict:
                                     "far more borrowing, so this is usual for them." if bank else
                                     f"Owners' money is {share:.0%} of what it holds; the rest is borrowed or owed."
                                     if share > 0 else "Owes more than it owns on paper (negative equity).")})
-        shares = facts.get("shares") or []
+        # companies with several share classes stopped reporting one total count years ago: an old count gives a false P/E
+        shares = [r for r in facts.get("shares") or [] if (last_day - date.fromisoformat(r[0])).days <= 200]
         if ni and shares and ni[-1][2]:
             sh_day = date.fromisoformat(shares[-1][0])
             cap = shares[-1][1] * close * _splits_after(symbol, sh_day)
@@ -299,7 +305,7 @@ def _starter_lists(session: Session, now: datetime, market: str) -> dict:
     growing = []
     if market == "US":
         for s in insts:
-            if not (SEC_CACHE / f"{s}.json").exists():
+            if not _cached(SEC_CACHE, s).exists():
                 continue
             h = health(session, s, market)
             lv = {c["key"]: c for c in h.get("checks", [])}

@@ -1,12 +1,101 @@
-# UK core universe (LSE tickers). Index proxy first.
+# UK universe (LSE tickers): index proxy first, then the FTSE 100 from Wikipedia's 'FTSE 100 Index' page
+# (edited 2026-12-15). Left out: CPG, IHG (quoted in dollars) and MTLN (euros), because the app shows UK prices in pounds.
+# Membership changes a few times a year: refetch to update.
 ISF   # iShares Core FTSE 100 ETF
-AZN
-SHEL
-HSBA
-ULVR
-BP
-GSK
-RIO
-LSEG
-BARC
-VOD
+III   # 3i
+ABDN   # Aberdeen Group
+ADM   # Admiral Group
+AAF   # Airtel Africa
+ALW   # Alliance Witan
+AAL   # Anglo American plc
+ANTO   # Antofagasta plc
+ABF   # Associated British Foods
+AZN   # AstraZeneca
+AUTO   # Autotrader Group
+AV   # Aviva
+BAB   # Babcock International
+BA   # BAE Systems
+BBY   # Balfour Beatty
+BARC   # Barclays
+BTRW   # Barratt Redrow
+BP   # BP
+BATS   # British American Tobacco
+BLND   # British Land
+BT.A   # BT Group
+BNZL   # Bunzl
+BRBY   # Burberry Group
+CNA   # Centrica
+CCEP   # Coca-Cola Europacific Partners
+CCH   # Coca-Cola HBC
+CCC   # Computacenter
+CTEC   # Convatec
+CRDA   # Croda International
+DCC   # DCC Energy
+DGE   # Diageo
+DPLM   # Diploma
+EZJ   # EasyJet
+EDV   # Endeavour Mining
+EXPN   # Experian
+FCIT   # F & C Investment Trust
+FRES   # Fresnillo plc
+GAW   # Games Workshop
+GLEN   # Glencore
+GSK   # GSK plc
+HLN   # Haleon
+HLMA   # Halma plc
+HSX   # Hiscox
+HWDN   # Howdens Joinery
+HSBA   # HSBC
+ICG   # ICG
+IGG   # IG Group
+IMI   # IMI
+IMB   # Imperial Brands
+INF   # Informa
+IAG   # International Airlines Group
+ITRK   # Intertek
+INVP   # Investec
+ITH   # Ithaca Energy
+JD   # JD Sports
+BGEO   # Lion Finance Group
+KGF   # Kingfisher plc
+LAND   # Land Securities
+LGEN   # Legal & General
+LLOY   # Lloyds Banking Group
+LMP   # LondonMetric Property
+LSEG   # London Stock Exchange Group
+MNG   # M&G
+MKS   # Marks & Spencer
+MRO   # Melrose Industries
+NG   # National Grid plc
+NWG   # NatWest Group
+NXT   # Next plc
+PSON   # Pearson plc
+PSH   # Pershing Square Holdings
+PCT   # Polar Capital Technology Trust
+PRU   # Prudential plc
+RKT   # Reckitt
+REL   # RELX
+RTO   # Rentokil Initial
+RIO   # Rio Tinto
+RR   # Rolls-Royce Holdings
+SGE   # Sage Group
+SBRY   # Sainsbury's
+SMT   # Scottish Mortgage Investment Trust
+SGRO   # Segro
+SVT   # Severn Trent
+SHEL   # Shell plc
+SMIN   # Smiths Group
+SN   # Smith & Nephew
+SPX   # Spirax Group
+SSE   # SSE plc
+STAN   # Standard Chartered
+SDLF   # Standard Life
+STJ   # St. James's Place
+TSCO   # Tesco
+BBOX   # Tritax Big Box REIT
+ULVR   # Unilever
+UU   # United Utilities
+VOD   # Vodafone Group
+WEIR   # Weir
+WTB   # Whitbread
+WPP   # WPP

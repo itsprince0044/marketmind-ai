@@ -19,7 +19,7 @@ import pandas as pd
 from app.providers.base import ProviderError
 from app.providers.feeds import YAHOO_CHART, Feeds
 from app.providers.sec_edgar import SecEdgarProvider
-from app.studies.universe import CACHE, membership, same_company
+from app.studies.universe import CACHE, membership
 
 log = logging.getLogger(__name__)
 SEC_CACHE = CACHE.parent / "sec"
@@ -51,7 +51,6 @@ def fetch_all(user_agent: str, pause: float = 0.2, refresh_days: int | None = No
     SPLIT_CACHE.mkdir(parents=True, exist_ok=True)
     sec, feeds = SecEdgarProvider(user_agent), Feeds()
     m = membership() if m is None else m
-    names = dict(zip(m["ticker"], m["name"]))
     current = set(m.loc[m["end"] > date.today(), "ticker"])
     priced = tickers if tickers is not None else {p.stem for p in CACHE.glob("*.csv")} | current
     stale = lambda p: (refresh_days is not None and p.exists() and p.stem in current  # noqa: E731
@@ -62,14 +61,16 @@ def fetch_all(user_agent: str, pause: float = 0.2, refresh_days: int | None = No
         if not out.exists() or stale(out):
             try:
                 cik, sec_name = sec.company_for(t)
-                if not same_company(sec_name, names.get(t, sec_name)):
-                    out.write_text(json.dumps({"skip": f"SEC {sec_name!r} vs Wikipedia {names.get(t)!r}"}))
                 facts = sec._get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json").json()
                 out.write_text(json.dumps({"cik": cik, "name": sec_name, **compact(facts)}))
             except ProviderError as exc:
-                out.write_text(json.dumps({"skip": str(exc)}))
+                # an outage must not replace good data or be remembered as "no filings": the next run asks again
+                if exc.status_code == 404 and not (out.exists() and "skip" not in json.loads(out.read_text())):
+                    out.write_text(json.dumps({"skip": str(exc)}))
+                else:
+                    log.warning("filings %s: %s", t, exc)
             time.sleep(pause)
-        skip = json.loads(out.read_text()).get("skip", "")
+        skip = json.loads(out.read_text()).get("skip", "") if out.exists() else "not fetched"
         stats["sec_ok" if not skip else "name_mismatch" if skip.startswith("SEC ") else "sec_missing"] += 1
         split_out = SPLIT_CACHE / f"{t}.json"
         if not split_out.exists() or stale(split_out):

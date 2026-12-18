@@ -27,6 +27,18 @@ accounts are left out. Move the zip with a USB stick or Google Drive.
 
 Prices then update every hour by themselves while the computer is on.
 
+## Admin access on that computer
+
+The copy has no admin accounts (only the demo), so your own admin email and password say "Email or password is
+incorrect" there. Make an admin on that computer instead, in the MarketMind folder:
+
+```bash
+docker compose exec api python -m app.admin create --email you@example.com --name "Your name" --super
+```
+
+It asks you to type a password (nothing shows while you type). `--super` means password only, no 6-digit code.
+This account lives only on that computer.
+
 ## Optional: the Mind chat
 
 Copy `backend/.env.example` to `backend/.env`, put your own free key after `GEMINI_API_KEY=`

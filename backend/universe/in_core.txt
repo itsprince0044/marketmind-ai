@@ -1,12 +1,53 @@
-# India core universe (NSE tickers). Index proxy first.
+# India universe (NSE tickers): index proxy first, then the Nifty 50 from Wikipedia's 'NIFTY 50' page
+# (edited 2026-12-01). M&M is left out: the app's stock addresses don't accept '&'.
+# Membership changes a few times a year: refetch to update.
 NIFTYBEES   # Nippon India Nifty 50 BeES ETF
-RELIANCE
-TCS
-HDFCBANK
-INFY
-ICICIBANK
-HINDUNILVR
-ITC
-SBIN
-BHARTIARTL
-LT
+ADANIENT   # Adani Enterprises
+ADANIPORTS   # Adani Ports & SEZ
+APOLLOHOSP   # Apollo Hospitals
+ASIANPAINT   # Asian Paints
+AXISBANK   # Axis Bank
+BAJAJ-AUTO   # Bajaj Auto
+BAJFINANCE   # Bajaj Finance
+BAJAJFINSV   # Bajaj Finserv
+BEL   # Bharat Electronics
+BHARTIARTL   # Bharti Airtel
+BSE   # BSE
+CIPLA   # Cipla
+COALINDIA   # Coal India
+DRREDDY   # Dr. Reddy's Laboratories
+EICHERMOT   # Eicher Motors
+ETERNAL   # Eternal
+GRASIM   # Grasim Industries
+HCLTECH   # HCLTech
+HDFCBANK   # HDFC Bank
+HDFCLIFE   # HDFC Life
+HINDALCO   # Hindalco Industries
+HINDUNILVR   # Hindustan Unilever
+ICICIBANK   # ICICI Bank
+INDIGO   # IndiGo
+INFY   # Infosys
+ITC   # ITC
+JIOFIN   # Jio Financial Services
+JSWSTEEL   # JSW Steel
+KOTAKBANK   # Kotak Mahindra Bank
+LT   # Larsen & Toubro
+MARUTI   # Maruti Suzuki
+MAXHEALTH   # Max Healthcare
+NESTLEIND   # Nestlé India
+NTPC   # NTPC
+ONGC   # Oil and Natural Gas Corporation
+POWERGRID   # Power Grid
+RELIANCE   # Reliance Industries
+SBILIFE   # SBI Life Insurance Company
+SHRIRAMFIN   # Shriram Finance
+SBIN   # State Bank of India
+SUNPHARMA   # Sun Pharma
+TCS   # Tata Consultancy Services
+TATACONSUM   # Tata Consumer Products
+TMPV   # Tata Motors Passenger Vehicles
+TATASTEEL   # Tata Steel
+TECHM   # Tech Mahindra
+TITAN   # Titan Company
+TRENT   # Trent
+ULTRACEMCO   # UltraTech Cement

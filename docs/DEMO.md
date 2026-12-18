@@ -24,7 +24,7 @@ About 15 minutes. Sign in as the **Client demo account** (email and password are
 | 5 | **Practice** | $10,000 pretend money, AAPL/NVDA/KO positions, what the models said at each trade | "This is the *how*: learn with real prices and no real money." |
 | 6 | **Mind** | Ask: *"What happened to Micron on the last trading day, in plain words?"* | "It answers only from MarketMind's stored data and lists every tool it used." |
 | 7 | **Accuracy** | Backtest numbers | The honesty moment (below). |
-| 8 | Market switcher | UK, then India | "Same views for London and Mumbai (11 stocks each for now)." |
+| 8 | Market switcher | UK, then India | "Same views for London and Mumbai (98 UK and 50 Indian listings, index funds included)." |
 
 ## The honesty moment: say it, don't hide it
 

@@ -51,3 +51,10 @@ def test_provider_error_is_recorded_and_raised(db):
     run = db.scalar(select(IngestionRun))
     assert (run.symbol, run.status) == ("ZZZZ", "error")
     assert db.scalar(select(func.count()).select_from(Instrument)) == 0
+
+
+def test_full_load_drops_history_before_an_impossible_jump(db):
+    closes = [10.0] * 5 + [500.0, 510.0, 250.0, 255.0]  # 50x overnight is a unit error; a real 51% crash stays
+    run = ingest_symbol(db, FakeProvider({"AAA": make_rows(closes)}), "AAA", now=AFTER_LAST_CLOSE)
+    stored = db.scalars(select(PriceBar.close).order_by(PriceBar.session_date)).all()
+    assert stored == [500.0, 510.0, 250.0, 255.0] and run.rows_stored == 4

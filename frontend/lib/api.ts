@@ -13,13 +13,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<Result<T
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  let res: Response;
-  try {
-    res = await fetch(BASE + path, { ...init, headers });
-  } catch {
-    console.error(`Backend unreachable at ${BASE}`); // server log only: visitors never see the address
-    return { ok: false, status: 0, error: OFFLINE };
+  let res: Response | undefined;
+  // reads are retried once: the tunnel to the backend drops the odd connection
+  for (let attempt = 0; !res && attempt < (init?.method ? 1 : 2); attempt++) {
+    try {
+      res = await fetch(BASE + path, { ...init, headers });
+    } catch (e) {
+      const why = e instanceof Error ? `${e.name}: ${(e.cause as Error | undefined)?.message ?? e.message}` : String(e);
+      console.error(`Backend unreachable at ${BASE}${path.split("?")[0]} (${why})`); // server log only
+    }
   }
+  if (!res) return { ok: false, status: 0, error: OFFLINE };
   const body = await res.json().catch(() => null);
   if (!body && res.status >= 502) return { ok: false, status: res.status, error: OFFLINE }; // tunnel or proxy page
   if (res.status === 401 && !path.startsWith("/api/v1/auth/")) redirect("/welcome"); // signed out or expired

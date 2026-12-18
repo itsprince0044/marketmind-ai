@@ -6,6 +6,7 @@ import { MainNav, MarketSwitcher } from "@/components/MarketSwitcher";
 import { MarketBackdrop } from "@/components/MarketBackdrop";
 import { Tape } from "@/components/Tape";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Notice } from "@/components/ui";
 import { api, type User } from "@/lib/api";
 import { signOut } from "@/lib/auth-actions";
 
@@ -20,7 +21,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function SignedIn({ children }: { children: React.ReactNode }) {
   // the real check: the proxy only saw that a cookie exists; this asks the backend whether it is a live session
   const me = await api<User>("/api/v1/auth/me");
-  if (!me.ok) redirect("/welcome");
+  // only a rejected session signs you out; when the data service can't be reached, say so instead
+  if (!me.ok && me.status === 401) redirect("/welcome");
+  if (!me.ok) return <main className="mx-auto w-full max-w-xl flex-1 px-4 py-16"><Notice>{me.error}</Notice></main>;
   const alerts = await api<{ count: number }>("/api/v1/watchlist/alerts/count");
 
   return (

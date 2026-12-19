@@ -51,6 +51,16 @@ def test_features_use_only_filed_numbers_and_split_consistent_market_cap():
     assert f["bm"].iloc[2] == pytest.approx(500 / (20 * 22))  # after the split: 20 shares x $22
 
 
+def test_no_market_value_from_an_old_share_count():
+    facts = {"flows": {"ni": [[r["start"], r["end"], r["val"], r["filed"]] for r in FY[:4]], "rev": [], "gp": [], "cfo": []},
+             "instants": {"assets": [], "equity": [["2020-12-31", 500, "2021-02-15"]]},
+             "shares": [["2021-01-31", 10, "2021-02-15"]]}
+    prices = pd.DataFrame({"date": pd.to_datetime(["2021-03-01", "2022-03-01"]), "close": [40, 40]})
+    f = fu.daily_features(prices, facts, [])
+    assert f["bm"].iloc[0] == pytest.approx(500 / 400)
+    assert pd.isna(f["bm"].iloc[1])  # the count is over a year old by then
+
+
 def test_failed_refresh_keeps_good_filings(tmp_path, monkeypatch):
     class Sec:
         def __init__(self, _): pass

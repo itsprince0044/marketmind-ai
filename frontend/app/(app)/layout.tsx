@@ -40,9 +40,9 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
           </Suspense>
           <div className="ml-auto flex w-full items-center gap-2 sm:w-auto">
             <form action="/search" className="flex-1 sm:w-56">
-              <label htmlFor="q" className="sr-only">Search symbol</label>
-              <input id="q" name="q" placeholder="Search symbol, e.g. AAPL" autoComplete="off" pattern="[A-Za-z0-9.\-]{1,10}"
-                title="Ticker symbol, up to 10 letters, digits, . or -"
+              <label htmlFor="q" className="sr-only">Search by symbol or company name</label>
+              <input id="q" name="q" placeholder="Symbol or name, e.g. AAPL or Tesco" autoComplete="off" pattern="[A-Za-z0-9.&' \-]{1,40}"
+                title="A ticker symbol or company name: letters, digits, spaces, . & ' or -"
                 className="w-full rounded border border-line bg-panel px-3 py-1.5 placeholder:text-muted focus:border-accent focus:outline-none" />
             </form>
             {me.data.is_admin && (

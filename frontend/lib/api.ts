@@ -145,7 +145,7 @@ export type MarketStatus = {
   data_type: string;
 };
 
-export type SearchHit = { symbol: string; market: string; exchange: string | null; latest_session: string | null };
+export type SearchHit = { symbol: string; market: string; exchange: string | null; latest_session: string | null; name: string | null };
 
 export type NewsLabel = "bullish" | "bearish" | "uncertain";
 

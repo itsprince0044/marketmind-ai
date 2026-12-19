@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 from functools import lru_cache
+from pathlib import Path as PathLib
 from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -12,7 +13,7 @@ import pandas as pd
 from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -281,20 +282,41 @@ def outlook_stock(session: Annotated[Session, Depends(get_session)],
             "judge": p["judge"], "disclaimer": p["disclaimer"], **stock}
 
 
+@lru_cache
+def company_names() -> dict[tuple[str, str], str]:
+    """(symbol, market) -> company name, from the '# Name | Sector' comments in the universe files."""
+    names = {}
+    for market, file in (("US", "us_sp500.txt"), ("UK", "uk_core.txt"), ("IN", "in_core.txt")):
+        path = PathLib(__file__).parent.parent / "universe" / file
+        for line in path.read_text().splitlines() if path.exists() else []:
+            symbol, _, rest = line.partition("#")
+            if symbol.strip() and rest.strip():
+                names[(symbol.strip().upper(), market)] = rest.split("|")[0].strip()
+    return names
+
+
 @app.get("/api/v1/stocks")
 def search_stocks(
     session: Annotated[Session, Depends(get_session)],
-    q: Annotated[str, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
+    q: Annotated[str, Query(pattern=r"^[A-Za-z0-9.&' \-]{1,40}$")],
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     market: MarketCode | None = None,
 ) -> list[dict]:
-    """Search stored instruments by symbol prefix, in one market or all of them."""
+    """Search stored instruments by symbol prefix or company name, in one market or all of them."""
+    names, symbol, words = company_names(), q.strip().upper(), q.strip().lower()
+    # one or two letters would match half of all names: those stay ticker-only
+    by_name = [k for k, n in names.items() if len(words) >= 3 and words in n.lower()]
+    match = Instrument.symbol.startswith(symbol) if symbol else Instrument.symbol == ""
+    if by_name:
+        match = or_(match, tuple_(Instrument.symbol, Instrument.market).in_(by_name))
     query = (select(Instrument.symbol, Instrument.market, Instrument.exchange, func.max(PriceBar.session_date))
-             .join(PriceBar, isouter=True).where(Instrument.symbol.startswith(q.upper())))
+             .join(PriceBar, isouter=True).where(match))
     if market:
         query = query.where(Instrument.market == market)
-    rows = session.execute(query.group_by(Instrument.id).order_by(Instrument.symbol, Instrument.market).limit(limit)).all()
-    return [{"symbol": s, "market": m, "exchange": e, "latest_session": d} for s, m, e, d in rows]
+    # exact ticker first, then tickers that start with the text, then name matches
+    rank = case((Instrument.symbol == symbol, 0), (Instrument.symbol.startswith(symbol), 1), else_=2)
+    rows = session.execute(query.group_by(Instrument.id).order_by(rank, Instrument.symbol, Instrument.market).limit(limit)).all()
+    return [{"symbol": s, "market": m, "exchange": e, "latest_session": d, "name": names.get((s, m))} for s, m, e, d in rows]
 
 
 @app.get("/api/v1/stocks/{symbol}/daily")

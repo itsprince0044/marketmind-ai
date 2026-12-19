@@ -213,6 +213,9 @@ def daily_features(prices: pd.DataFrame, facts: dict, splits: list[dict]) -> pd.
         sh["val"] = [v * split_factor_after(splits, e) for e, v in zip(sh["end"], sh["val"])]
 
     mcap = _asof(d, sh, "shares") * d["close"]
+    # companies with several share classes stopped reporting one total count years ago: an old count gives a false value
+    counted = _asof(d, sh.assign(val=pd.to_datetime(sh["end"])), "counted")
+    mcap = mcap.where((d["date"] - counted).dt.days <= 200)
     ni, rev, cfo, gp = (_asof(d, t[k], k) for k in ("ni", "rev", "cfo", "gp"))
     assets, equity = _asof(d, inst["assets"], "assets"), _asof(d, inst["equity"], "equity")
     last_q = flows["ni"].assign(val=pd.to_datetime(flows["ni"]["filed"]))

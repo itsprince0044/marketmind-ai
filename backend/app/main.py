@@ -21,7 +21,7 @@ from app.models import IngestionRun, Instrument, PriceBar, User, UserSession
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.yahoo import market_provider
-from app.forecasting.service import latest_backtests, live_performance, stock_forecast
+from app.forecasting.service import latest_backtests, live_performance, primary_model, recent_checks, stock_forecast
 from app.services.indicators import compute_indicators
 from app.markets import MARKETS, UNSUPPORTED
 from app.providers.feeds import Feeds
@@ -534,9 +534,11 @@ def forecast_performance(
     """Accuracy tracker: live forecasts scored against real outcomes, plus the latest walk-forward backtests."""
     if window not in (7, 30, 90, 365):  # Literal[int] doesn't coerce query strings, so check explicitly
         raise HTTPException(status_code=422, detail="window must be 7, 30, 90 or 365")
-    now = datetime.now(timezone.utc)
+    now, backtest = datetime.now(timezone.utc), latest_backtests(session, market)
+    primary = primary_model(backtest)
     return {"market": market, "window_days": window, "live": live_performance(session, now, window, market=market),
-            "backtest": latest_backtests(session, market), "disclaimer": DISCLAIMER}
+            "backtest": backtest, "primary": primary, "recent": recent_checks(session, primary, market),
+            "disclaimer": DISCLAIMER}
 
 
 @app.get("/api/v1/briefing")

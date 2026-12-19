@@ -2,7 +2,7 @@ import { Titled } from "@/components/Hint";
 import Link from "next/link";
 import type { MarketSummary as Summary, Move } from "@/lib/api";
 import { compact, pct, sessionDate, tone } from "@/lib/format";
-import { CURRENCY, withMarket, type MarketCode } from "@/lib/market";
+import { CURRENCY, ENABLED, withMarket, type MarketCode } from "@/lib/market";
 
 const WATCH_MAX = 8; // the full S&P 500 can put 40+ names on one line; the scanner has the rest
 
@@ -120,10 +120,10 @@ export function MarketSummary({ s, market, children }: { s: Summary; market: Mar
           )}
         </Card>
 
-        {s.other_markets!.length > 0 && (
+        {s.other_markets!.some((o) => ENABLED.includes(o.market as MarketCode)) && (
           <Card title="Other markets">
             <div className="num text-sm">
-              {s.other_markets!.map((o) => (
+              {s.other_markets!.filter((o) => ENABLED.includes(o.market as MarketCode)).map((o) => (
                 <Link key={o.market} href={`/?market=${o.market}`} className="flex justify-between py-1 hover:text-accent">
                   <span>{o.name.split(" (")[0]} <span className="text-muted">({o.index_proxy})</span></span>
                   <span>

@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from app.db import get_session
 from app.forecasting.dataset import FEATURE_COLUMNS, WARMUP, symbol_features
 from app.forecasting.evaluation import evaluate, verdict, walk_forward
-from app.forecasting.service import live_performance, predict_next, run_backtest, score_predictions, stock_forecast
+from app.forecasting.service import live_performance, predict_next, recent_checks, run_backtest, score_predictions, stock_forecast
 from app.main import app
 from app.models import ModelRun, Prediction, PredictionOutcome
 from app.services.ingestion import ingest_symbol
@@ -148,6 +148,10 @@ def test_predict_score_and_track(stored):
     assert perf["lightgbm-v1"]["overall"]["n"] == 1
     assert perf["lightgbm-v1"]["verdict"]["reliable"] is False  # one forecast proves nothing
 
+    checks = recent_checks(db, "lightgbm-v1")
+    assert len(checks) == 1 and checks[0]["symbol"] == "AAA"
+    assert checks[0]["right"] == ((checks[0]["said"] == "up") == checks[0]["went_up"])
+
     f = stock_forecast(db, "AAA", datetime(2025, 7, 2, tzinfo=timezone.utc))
     assert len(f["forecasts"]) == 3 and all(x["outcome"] for x in f["forecasts"])
     assert f["forecasts"][0]["positive_factors"] or f["forecasts"][0]["negative_factors"]
@@ -167,6 +171,7 @@ def test_backtest_and_api(stored):
         client = TestClient(app)
         perf = client.get("/api/v1/forecasts/performance", params={"window": 90}).json()
         assert perf["live"] == {} and set(perf["backtest"]) == set(results)
+        assert perf["primary"] in results and perf["recent"] == []
         assert client.get("/api/v1/forecasts/performance", params={"window": 5}).status_code == 422
         body = client.get("/api/v1/stocks/AAA/forecast").json()
         assert body["forecasts"] == [] and body["backtest"]["lightgbm-v1"]["this_symbol"]["n"] > 0

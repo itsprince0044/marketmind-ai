@@ -30,6 +30,16 @@ const HINTS: Record<string, string> = {
   "Indicators": "Technical measures traders use (moving averages, RSI). They describe the recent trend; on their own they predict little.",
   "Recent sessions": "The last few trading days, day by day.",
   "Data quality": "Checks that the stored prices are complete and current, so you know how far to trust them.",
+  // forecasts page
+  "How good are our forecasts?": "Each evening the app says how likely every stock is to close higher the next day. This page checks those guesses against what really happened.",
+  "Our forecast was right": "Out of every 100 past forecasts, how many called the direction correctly (a chance above 50% counts as saying \"up\"). Tested on years of prices the model had not seen.",
+  "A simple guess was right": "The bar to beat: always guessing the direction that happened more often. A forecast is only useful if it does clearly better than this.",
+  "The price range held": "Besides up or down, each forecast gives a range the price should end up in 90 times out of 100. This shows how often it really did.",
+  "How it works": "Forecasts are saved before the day they are about, then checked after it closes. Nothing is changed afterwards.",
+  "Real forecasts so far": "Real forecasts made before each day, checked afterwards. Pick 7, 30, 90 or 365 days. Short periods swing a lot with the market's mood.",
+  "Recent forecasts, checked": "The latest forecasts next to what happened: what we said, how the price really moved, and whether we were right.",
+  "Live forecasts": "Every model's real, day-by-day record, with expert scores. Brier: lower is better; 0.25 is the same as always saying 50%.",
+  "Walk-forward backtest (out-of-sample)": "A test on years of past prices: the model only ever saw data from before each day it forecast, as in real life.",
   // other pages
   "Alerts": "Things that need your attention for stocks you watch: earnings, dividends, big moves, closes outside the expected range.",
   "Your positions": "Stocks you hold with pretend money, what they're worth now, and how much a normal day moves them.",

@@ -37,14 +37,14 @@ export default function Welcome() {
           <div className="mm-rise mb-6 flex items-center gap-4">
             <HeroMark size={64} />
             <span className="rounded-full border border-line bg-panel/80 px-3 py-1 text-xs text-muted">
-              Updated after every close · US · UK · India
+              Updated after every US close
             </span>
           </div>
           <h1 id="hero-title" className="mm-rise text-[2.6rem] font-semibold leading-[1.04] tracking-tight sm:text-6xl" style={{ animationDelay: "150ms" }}>
             See the market<br /><span className="text-accent">as it is.</span>
           </h1>
           <p className="mm-rise mt-5 max-w-xl text-base leading-relaxed text-muted sm:text-lg" style={{ animationDelay: "300ms" }}>
-            Real prices, sourced news and honest odds for 500+ US stocks plus the UK and India&apos;s leaders. Every number
+            Real prices, sourced news and honest odds for 500+ US stocks. Every number
             tells you where it came from, and every forecast shows how often it has been right.
           </p>
         </section>

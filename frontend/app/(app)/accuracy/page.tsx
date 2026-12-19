@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { MODEL_NAMES } from "@/components/Briefing";
+import { Titled } from "@/components/Hint";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Evaluation, type Performance } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
 import { MARKETS, marketOf, marketQuery, withMarket } from "@/lib/market";
 
-export const metadata: Metadata = { title: "Forecast accuracy" };
+export const metadata: Metadata = { title: "How good are our forecasts?" };
 
 const WINDOWS = [7, 30, 90, 365];
 const p = (v: number | null | undefined, d = 1) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
@@ -15,10 +17,9 @@ export default function AccuracyPage({ searchParams }: PageProps<"/accuracy">) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">Forecast accuracy</h1>
+        <Titled title="How good are our forecasts?" as="h2" className="text-xl font-semibold" />
         <p className="text-muted">
-          Every forecast is stored before its session opens and scored after it closes. Backtest results are
-          out-of-sample (walk-forward). Training-set performance is never shown.
+          Every evening the app guesses whether each stock will close higher the next day. Here we keep score, honestly.
         </p>
       </div>
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
@@ -28,6 +29,10 @@ export default function AccuracyPage({ searchParams }: PageProps<"/accuracy">) {
   );
 }
 
+// near 50% a decimal shows which way it leans ("50.4% up", not "50% up" beside "50% down")
+const pctSaid = (v: number) => `${(v * 100).toFixed(Math.round(v * 100) === 50 ? 1 : 0)}%`;
+const of100 = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 1000) / 10} of 100`);
+
 async function Tracker({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const market = marketOf(sp);
@@ -35,12 +40,56 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
   const window = WINDOWS.includes(raw) ? raw : 30;
   const res = await api<Performance>(`/api/v1/forecasts/performance?window=${window}${marketQuery(market)}`);
   if (!res.ok) return <Notice>{res.error}</Notice>;
-  const { live, backtest } = res.data;
+  const { live, backtest, primary, recent } = res.data;
+  const bt = backtest[primary];
+  const o = bt?.overall;
+  const lv = live[primary]?.overall;
+  const name = MODEL_NAMES[primary]?.[0] ?? primary;
 
   return (
     <div className="space-y-4">
+      {o ? (
+        <div className={`rounded-lg border px-4 py-3 ${bt.verdict.reliable ? "border-up/40 bg-up/10" : "border-accent/40 bg-accent/10"}`}>
+          <p className="font-semibold">
+            {bt.verdict.reliable ? "Verdict: a small but real edge over a simple guess" : "Verdict: no better than a simple guess yet"}
+          </p>
+          <p className="mt-1">
+            Tested on past prices from {sessionDate(bt.first_test_date).slice(-11)} to {sessionDate(bt.last_test_date).slice(-11)}, our best
+            forecast was right {of100(o.accuracy)} times. Simply guessing the more common direction was right {of100(o.naive_accuracy)} times.{" "}
+            {bt.verdict.reliable
+              ? "That gap is bigger than luck would explain, but it is small: treat a forecast as a slight tilt, never a sure thing."
+              : "Predicting tomorrow is very hard: don't base any decision on these up-or-down forecasts."}
+          </p>
+        </div>
+      ) : (
+        <Notice kind="info">No test results yet: they appear after the first backtest runs.</Notice>
+      )}
+
+      {o && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Score title="Our forecast was right" value={of100(o.accuracy)} note={`past test, ${o.n.toLocaleString()} forecasts`} />
+          <Score title="A simple guess was right" value={of100(o.naive_accuracy)} note={`always "${o.up_rate >= 0.5 ? "up" : "down"}", the more common outcome`} />
+          <Score title="The price range held" value={of100(o.range_coverage_90)} note="we promise about 90" />
+        </div>
+      )}
+
+      <Panel title="How it works">
+        <ol className="grid gap-3 p-3 sm:grid-cols-3">
+          {[
+            ["1. Before the next day", "After each close we save a forecast for every stock, e.g. \"AAPL: 54% chance of closing higher\". It can't be changed later."],
+            ["2. After that day closes", "We look at what really happened: did the price close higher or not?"],
+            ["3. Keep score", "Above 50% counts as saying \"up\". Each forecast is marked right or wrong, and we compare the total with a simple guess."],
+          ].map(([t, d]) => (
+            <li key={t} className="rounded-md border border-line px-3 py-2">
+              <p className="font-medium">{t}</p>
+              <p className="text-sm text-muted">{d}</p>
+            </li>
+          ))}
+        </ol>
+      </Panel>
+
       <Panel
-        title={`Live forecasts · ${MARKETS[market]}`}
+        title={`Real forecasts so far · last ${window} days`}
         right={
           <nav className="flex gap-1" aria-label="Window">
             {WINDOWS.map((w) => (
@@ -52,38 +101,68 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
           </nav>
         }
       >
-        {Object.keys(live).length === 0 ? (
-          <p className="px-3 py-4 text-muted">
-            No scored live forecasts in the last {window} days. Forecasts are graded after their session closes
-            (<code>python -m app.forecast score</code>), so a track record builds up day by day.
-          </p>
+        {!lv ? (
+          <p className="px-3 py-4 text-muted">No forecasts have been checked in the last {window} days yet. The record builds up day by day.</p>
         ) : (
-          <MetricsTable rows={live} />
+          <div className="space-y-2 px-3 py-3">
+            <p>
+              Right <strong>{of100(lv.accuracy)}</strong> times, against <strong>{of100(lv.naive_accuracy)}</strong> for a simple guess,
+              over {lv.n.toLocaleString()} checked forecasts.
+            </p>
+            <p className="text-sm text-muted">
+              {lv.up_rate < 0.5
+                ? `Prices fell more often than they rose in this period (${Math.round(lv.up_rate * 100)} of 100 closes were higher), while the forecasts usually lean "up", so they look worse here than in the long test.`
+                : `Prices rose on ${Math.round(lv.up_rate * 100)} of 100 closes in this period.`}{" "}
+              A few weeks is too short to judge: the long test above is the fairer measure.
+            </p>
+          </div>
         )}
       </Panel>
 
-      <Panel title="Walk-forward backtest (out-of-sample)">
-        {Object.keys(backtest).length === 0 ? (
-          <p className="px-3 py-4 text-muted">No backtest yet. Run <code>python -m app.forecast backtest{market !== "US" && ` --market ${market}`}</code>.</p>
+      <Panel title="Recent forecasts, checked">
+        {recent.length === 0 ? (
+          <p className="px-3 py-4 text-muted">None checked yet.</p>
         ) : (
-          <>
-            <MetricsTable rows={backtest} />
-            {(() => {
-              const any = Object.values(backtest)[0];
-              return (
-                <p className="border-t border-line px-3 py-2 text-xs text-muted">
-                  Tested {sessionDate(any.first_test_date)} – {sessionDate(any.last_test_date)} on {any.symbols.join(", ")} ·
-                  retrained every {any.config.refit_every_sessions} sessions on all earlier data ({any.config.window} window) ·
-                  first {any.config.min_train_sessions} sessions used only for training · target: {any.config.target}
-                </p>
-              );
-            })()}
-          </>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted">
+                <tr className="border-b border-line">
+                  {["Day", "Stock", "We said", "What happened", "Result"].map((h, i) => (
+                    <th key={h} scope="col" className={`px-3 py-2 font-normal ${i > 1 ? "text-right" : "text-left"}`}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="num">
+                {recent.map((r) => (
+                  <tr key={`${r.symbol}-${r.target_session}`} className="border-b border-line/60 last:border-0">
+                    <td className="px-3 py-1.5">{sessionDate(r.target_session).replace(/ \d{4}$/, "")}</td>
+                    <td className="px-3 py-1.5"><Link href={`/stock/${r.symbol}`} className="text-accent hover:underline">{r.symbol}</Link></td>
+                    <td className="px-3 py-1.5 text-right">{Math.abs(r.p_up - 0.5) < 0.0005 ? `coin flip, ${r.said}` : `${pctSaid(r.said === "up" ? r.p_up : 1 - r.p_up)} ${r.said}`}</td>
+                    <td className={`px-3 py-1.5 text-right ${r.went_up ? "text-up" : "text-down"}`}>{r.actual_return_pct > 0 ? "+" : ""}{r.actual_return_pct.toFixed(Math.abs(r.actual_return_pct) < 0.1 ? 2 : 1)}%</td>
+                    <td className={`px-3 py-1.5 text-right ${r.right ? "text-up" : "text-down"}`}>{r.right ? "right" : "wrong"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="border-t border-line px-3 py-2 text-xs text-muted">The latest checked day, biggest moves first, from the {name}: the model with the best long-test record.</p>
+          </div>
         )}
       </Panel>
 
-      {Object.keys(backtest).length > 0 && (
-        <div className="space-y-4">
+      <details className="rounded-lg border border-line">
+        <summary className="cursor-pointer px-3 py-2 text-sm text-muted hover:text-ink">Expert details: every model, scores and breakdowns</summary>
+        <div className="space-y-4 p-3">
+          {Object.keys(live).length > 0 && <Panel title={`Live forecasts · last ${window} days`}><MetricsTable rows={live} /></Panel>}
+          {Object.keys(backtest).length > 0 && (
+            <Panel title="Walk-forward backtest (out-of-sample)">
+              <MetricsTable rows={backtest} />
+              <p className="border-t border-line px-3 py-2 text-xs text-muted">
+                Tested {sessionDate(bt?.first_test_date ?? "")} – {sessionDate(bt?.last_test_date ?? "")} on {bt?.symbols.join(", ")} ·
+                retrained every {bt?.config.refit_every_sessions} sessions on all earlier data ({bt?.config.window} window) ·
+                first {bt?.config.min_train_sessions} sessions used only for training · target: {bt?.config.target}
+              </p>
+            </Panel>
+          )}
           {Object.entries(backtest).map(([version, b]) => (
             <Panel key={version} title={`${version}: details`}>
               <div className="grid gap-4 p-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -99,8 +178,18 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
             </Panel>
           ))}
         </div>
-      )}
+      </details>
       <p className="text-xs text-muted">{res.data.disclaimer}</p>
+    </div>
+  );
+}
+
+function Score({ title, value, note }: { title: string; value: string; note: string }) {
+  return (
+    <div className="rounded-lg border border-line bg-panel px-4 py-3">
+      <Titled title={title} as="h3" className="text-xs text-muted" />
+      <p className="num mt-1 text-2xl font-semibold">{value}</p>
+      <p className="text-xs text-muted">{note}</p>
     </div>
   );
 }

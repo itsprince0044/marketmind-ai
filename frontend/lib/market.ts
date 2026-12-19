@@ -7,9 +7,12 @@ export const CURRENCY: Record<MarketCode, string> = { US: "$", UK: "Â£", IN: "â‚
 
 type SP = Record<string, string | string[] | undefined>;
 
+// shortcut: UK and India are hidden while the app focuses on the US; their data keeps updating. Add them back here.
+export const ENABLED: MarketCode[] = ["US"];
+
 export function marketOf(sp: SP): MarketCode {
   const m = sp.market;
-  return typeof m === "string" && m in MARKETS ? (m as MarketCode) : "US";
+  return typeof m === "string" && ENABLED.includes(m as MarketCode) ? (m as MarketCode) : "US";
 }
 
 /** Adds ?market= to an app link (or &market=), leaving US links unchanged. */

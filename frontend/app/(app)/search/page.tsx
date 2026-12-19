@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Notice, Panel } from "@/components/ui";
 import { api, type SearchHit } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
-import { MARKETS, marketOf, withMarket, type MarketCode } from "@/lib/market";
+import { ENABLED, MARKETS, marketOf, withMarket, type MarketCode } from "@/lib/market";
 
 export const metadata: Metadata = { title: "Search" };
 
@@ -25,7 +25,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
   const ticker = q.toUpperCase();
   const isTicker = /^[A-Z0-9.\-]{1,10}$/.test(ticker);
 
-  const res = await api<SearchHit[]>(`/api/v1/stocks?q=${encodeURIComponent(q)}`);
+  const res = await api<SearchHit[]>(`/api/v1/stocks?q=${encodeURIComponent(q)}${ENABLED.length === 1 ? `&market=${ENABLED[0]}` : ""}`);
   if (!res.ok) return <Notice>{res.error}</Notice>;
   const exact = res.data.some((h) => h.symbol === ticker && h.market === market);
   const named = res.data.some((h) => h.name?.toLowerCase().includes(q.toLowerCase()));

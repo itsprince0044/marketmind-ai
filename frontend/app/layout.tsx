@@ -7,7 +7,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "MarketMind AI", template: "%s · MarketMind AI" },
-  description: "The market, as it is: real prices, sourced news and honest odds for US, UK and Indian stocks.",
+  description: "The market, as it is: real prices, sourced news and honest odds for US stocks.",
 };
 
 // Runs before first paint, so a dark-mode visitor never sees a flash of the light theme. Light is the default.

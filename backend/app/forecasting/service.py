@@ -133,6 +133,19 @@ def live_performance(session: Session, now: datetime, window_days: int, symbol: 
     return out
 
 
+def recent_checks(session: Session, version: str, market: str = "US", limit: int = 12) -> list[dict]:
+    """The newest scored live forecasts of one model, biggest moves first: what it said and what happened."""
+    rows = session.execute(
+        select(Prediction, PredictionOutcome, Instrument.symbol)
+        .join(PredictionOutcome, PredictionOutcome.prediction_id == Prediction.id)
+        .join(Instrument, Instrument.id == Prediction.instrument_id)
+        .where(Instrument.market == market, Prediction.model_version == version)
+        .order_by(Prediction.target_session.desc(), func.abs(PredictionOutcome.actual_return_pct).desc()).limit(limit)).all()
+    return [{"symbol": sym, "target_session": p.target_session, "p_up": p.p_up, "said": "up" if p.p_up >= 0.5 else "down",
+             "actual_return_pct": o.actual_return_pct, "went_up": o.went_up, "right": (p.p_up >= 0.5) == o.went_up,
+             "in_range": p.range_low <= o.actual_close <= p.range_high} for p, o, sym in rows]
+
+
 def latest_backtests(session: Session, market: str = "US") -> dict:
     newest = (select(ModelRun.model_version, func.max(ModelRun.id).label("id"))
               .where(ModelRun.market == market).group_by(ModelRun.model_version).subquery())

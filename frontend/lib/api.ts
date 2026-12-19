@@ -244,7 +244,8 @@ export type StockForecast = {
   upcoming_events_note: string;
   disclaimer: string;
 };
-export type Performance = { window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; disclaimer: string };
+export type RecentCheck = { symbol: string; target_session: string; p_up: number; said: "up" | "down"; actual_return_pct: number; went_up: boolean; right: boolean; in_range: boolean };
+export type Performance = { window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; disclaimer: string };
 
 export type ToolCall = { name: string; input: Record<string, unknown>; ok: boolean; retrieved_at?: string | null; error?: string };
 

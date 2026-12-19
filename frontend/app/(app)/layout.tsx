@@ -20,11 +20,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
 async function SignedIn({ children }: { children: React.ReactNode }) {
   // the real check: the proxy only saw that a cookie exists; this asks the backend whether it is a live session
-  const me = await api<User>("/api/v1/auth/me");
+  // both at once: each request is a round trip to the backend, so waiting for one before the other doubles the delay
+  const [me, alerts] = await Promise.all([api<User>("/api/v1/auth/me"), api<{ count: number }>("/api/v1/watchlist/alerts/count")]);
   // only a rejected session signs you out; when the data service can't be reached, say so instead
   if (!me.ok && me.status === 401) redirect("/welcome");
   if (!me.ok) return <main className="mx-auto w-full max-w-xl flex-1 px-4 py-16"><Notice>{me.error}</Notice></main>;
-  const alerts = await api<{ count: number }>("/api/v1/watchlist/alerts/count");
 
   return (
     <>

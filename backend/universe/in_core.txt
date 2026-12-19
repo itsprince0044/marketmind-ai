@@ -2,52 +2,52 @@
 # (edited 2026-12-01). M&M is left out: the app's stock addresses don't accept '&'.
 # Membership changes a few times a year: refetch to update.
 NIFTYBEES   # Nippon India Nifty 50 BeES ETF
-ADANIENT   # Adani Enterprises
-ADANIPORTS   # Adani Ports & SEZ
-APOLLOHOSP   # Apollo Hospitals
-ASIANPAINT   # Asian Paints
-AXISBANK   # Axis Bank
-BAJAJ-AUTO   # Bajaj Auto
-BAJFINANCE   # Bajaj Finance
-BAJAJFINSV   # Bajaj Finserv
-BEL   # Bharat Electronics
-BHARTIARTL   # Bharti Airtel
-BSE   # BSE
-CIPLA   # Cipla
-COALINDIA   # Coal India
-DRREDDY   # Dr. Reddy's Laboratories
-EICHERMOT   # Eicher Motors
-ETERNAL   # Eternal
-GRASIM   # Grasim Industries
-HCLTECH   # HCLTech
-HDFCBANK   # HDFC Bank
-HDFCLIFE   # HDFC Life
-HINDALCO   # Hindalco Industries
-HINDUNILVR   # Hindustan Unilever
-ICICIBANK   # ICICI Bank
-INDIGO   # IndiGo
-INFY   # Infosys
-ITC   # ITC
-JIOFIN   # Jio Financial Services
-JSWSTEEL   # JSW Steel
-KOTAKBANK   # Kotak Mahindra Bank
-LT   # Larsen & Toubro
-MARUTI   # Maruti Suzuki
-MAXHEALTH   # Max Healthcare
-NESTLEIND   # Nestlé India
-NTPC   # NTPC
-ONGC   # Oil and Natural Gas Corporation
-POWERGRID   # Power Grid
-RELIANCE   # Reliance Industries
-SBILIFE   # SBI Life Insurance Company
-SHRIRAMFIN   # Shriram Finance
-SBIN   # State Bank of India
-SUNPHARMA   # Sun Pharma
-TCS   # Tata Consultancy Services
-TATACONSUM   # Tata Consumer Products
-TMPV   # Tata Motors Passenger Vehicles
-TATASTEEL   # Tata Steel
-TECHM   # Tech Mahindra
-TITAN   # Titan Company
-TRENT   # Trent
-ULTRACEMCO   # UltraTech Cement
+ADANIENT   # Adani Enterprises | Mining
+ADANIPORTS   # Adani Ports & SEZ | Services
+APOLLOHOSP   # Apollo Hospitals | Health care
+ASIANPAINT   # Asian Paints | Consumer goods
+AXISBANK   # Axis Bank | Financial services
+BAJAJ-AUTO   # Bajaj Auto | Cars
+BAJFINANCE   # Bajaj Finance | Financial services
+BAJAJFINSV   # Bajaj Finserv | Financial services
+BEL   # Bharat Electronics | Industrial goods
+BHARTIARTL   # Bharti Airtel | Telecom & media
+BSE   # BSE | Financial services
+CIPLA   # Cipla | Health care
+COALINDIA   # Coal India | Energy
+DRREDDY   # Dr. Reddy's Laboratories | Health care
+EICHERMOT   # Eicher Motors | Cars
+ETERNAL   # Eternal | Services
+GRASIM   # Grasim Industries | Construction
+HCLTECH   # HCLTech | Software & internet
+HDFCBANK   # HDFC Bank | Financial services
+HDFCLIFE   # HDFC Life | Financial services
+HINDALCO   # Hindalco Industries | Mining
+HINDUNILVR   # Hindustan Unilever | Consumer goods
+ICICIBANK   # ICICI Bank | Financial services
+INDIGO   # IndiGo | Services
+INFY   # Infosys | Software & internet
+ITC   # ITC | Consumer goods
+JIOFIN   # Jio Financial Services | Financial services
+JSWSTEEL   # JSW Steel | Mining
+KOTAKBANK   # Kotak Mahindra Bank | Financial services
+LT   # Larsen & Toubro | Construction
+MARUTI   # Maruti Suzuki | Cars
+MAXHEALTH   # Max Healthcare | Health care
+NESTLEIND   # Nestlé India | Consumer goods
+NTPC   # NTPC | Utilities
+ONGC   # Oil and Natural Gas Corporation | Energy
+POWERGRID   # Power Grid | Utilities
+RELIANCE   # Reliance Industries | Energy
+SBILIFE   # SBI Life Insurance Company | Financial services
+SHRIRAMFIN   # Shriram Finance | Financial services
+SBIN   # State Bank of India | Financial services
+SUNPHARMA   # Sun Pharma | Health care
+TCS   # Tata Consultancy Services | Software & internet
+TATACONSUM   # Tata Consumer Products | Consumer goods
+TMPV   # Tata Motors Passenger Vehicles | Cars
+TATASTEEL   # Tata Steel | Mining
+TECHM   # Tech Mahindra | Software & internet
+TITAN   # Titan Company | Consumer goods
+TRENT   # Trent | Services
+ULTRACEMCO   # UltraTech Cement | Construction

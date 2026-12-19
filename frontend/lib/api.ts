@@ -1,7 +1,7 @@
 // Server-side client for the FastAPI backend. Only used in server components and server actions,
 // so the backend URL and the session token never reach browser JavaScript.
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
 const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8010";
 export const SESSION_COOKIE = "mm_session";
@@ -19,6 +19,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<Result<T
     try {
       res = await fetch(BASE + path, { ...init, headers });
     } catch (e) {
+      unstable_rethrow(e); // Next.js cancelling a page it pre-builds is not an outage: let it handle that
       const why = e instanceof Error ? `${e.name}: ${(e.cause as Error | undefined)?.message ?? e.message}` : String(e);
       console.error(`Backend unreachable at ${BASE}${path.split("?")[0]} (${why})`); // server log only
     }

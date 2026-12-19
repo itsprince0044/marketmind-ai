@@ -11,6 +11,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.markets import MARKETS
 from app.models import CompanyProfile, CorporateEvent, Headline, Instrument, NewsItem, PriceBar
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,20 @@ SIC_GROUPS = [
     (6200, 6299, "Investing firms"), (6300, 6499, "Insurance"), (6500, 6599, "Real estate"), (6798, 6798, "Real estate"), (6700, 6799, "Investing firms"),
     (7370, 7379, "Software & internet"), (7000, 7999, "Services"), (8000, 8099, "Health care"), (8000, 8999, "Services"),
 ]
+
+
+@lru_cache
+def listings() -> dict[tuple[str, str], tuple[str, str | None]]:
+    """(symbol, market) -> (company name, industry group), from the '# Name | Group' comments in the universe files."""
+    out = {}
+    for market, file in (("US", "us_sp500.txt"), ("UK", "uk_core.txt"), ("IN", "in_core.txt")):
+        path = Path(__file__).parents[2] / "universe" / file
+        for line in path.read_text().splitlines() if path.exists() else []:
+            symbol, _, rest = line.partition("#")
+            if symbol.strip() and rest.strip():
+                name, _, group = rest.partition("|")
+                out[(symbol.strip().upper(), market)] = (name.strip(), group.strip() or None)
+    return out
 
 
 def group_of(sic: str | None) -> str:
@@ -225,22 +240,26 @@ def last_moves(session: Session, market: str) -> list[tuple[str, str | None, flo
 
 
 def heatmap(session: Session, market: str = "US") -> dict:
-    moves = [m for m in last_moves(session, market) if not m[0].endswith(("SPY", "QQQ", "IWM", "DIA"))]
+    funds = ("SPY", "QQQ", "IWM", "DIA", MARKETS[market].index_proxy)
+    moves = [m for m in last_moves(session, market) if m[0] not in funds]
     if not moves:
         return {"available": False, "reason": "No prices stored yet."}
     groups: dict[str, list] = {}
     for sym, sic, chg, _ in moves:
-        groups.setdefault(group_of(sic) if market == "US" else "All stocks", []).append((sym, chg))
+        # US groups come from SEC industry codes; UK and India from the index lists' sectors
+        group = group_of(sic) if market == "US" else listings().get((sym, market), ("", None))[1] or "Other"
+        groups.setdefault(group, []).append((sym, chg))
     tiles = []
     for g, items in groups.items():
         items.sort(key=lambda x: -x[1])
         tiles.append({"group": g, "stocks": len(items), "avg": round(sum(c for _, c in items) / len(items), 2),
                       "up": sum(c > 0 for _, c in items),
                       "best": [{"symbol": s, "change_pct": round(c, 2)} for s, c in items[:2]],
-                      "worst": [{"symbol": s, "change_pct": round(c, 2)} for s, c in items[-2:][::-1]]})
+                      "worst": [{"symbol": s, "change_pct": round(c, 2)} for s, c in items[max(2, len(items) - 2):][::-1]]})  # never repeats a "best" stock
     tiles.sort(key=lambda t: -t["stocks"])
-    # tiny groups swing on one stock, so only groups of 5+ are named (unless there are no such groups)
-    named = [t for t in tiles if t["group"] != "Other" and t["stocks"] >= 5] or tiles
+    # tiny groups swing on one stock, so only groups of 5+ are named (3+ in the ~50-stock India and ~100-stock UK lists)
+    least = 5 if len(moves) >= 200 else 3
+    named = [t for t in tiles if t["group"] != "Other" and t["stocks"] >= least] or tiles
     up = sum(t["avg"] > 0 for t in named)
     top, low = max(named, key=lambda t: t["avg"]), min(named, key=lambda t: t["avg"])
     mood = "Most groups rose" if up > len(named) * 0.6 else "Most groups fell" if up < len(named) * 0.4 else "A mixed day"
@@ -249,7 +268,7 @@ def heatmap(session: Session, market: str = "US") -> dict:
               f"Stocks moved {named[0]['avg']:+.1f}% on average; {named[0]['up']} of {named[0]['stocks']} rose."
     return {"available": True, "market": market, "session": str(moves[0][3]), "summary": summary, "tiles": tiles,
             "grouping": "Industry from each company's SEC code (grouped by MarketMind)" if market == "US" else
-                        "Industry groups are only available for US stocks"}
+                        f"Industry from the {'FTSE 100' if market == 'UK' else 'Nifty 50'} list's sectors on Wikipedia (grouped by MarketMind)"}
 
 
 # ---------- starter lists ----------

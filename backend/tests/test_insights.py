@@ -78,3 +78,15 @@ def test_starter_lists_explain_themselves(stored):
     lists = insights._starter_lists(stored, AFTER_LAST_CLOSE, "US")["lists"]
     assert all(l["how"] for l in lists)
     assert [i["symbol"] for i in next(l for l in lists if l["key"] == "growing")["items"]] == ["AAA"]
+
+
+def test_uk_market_map_groups_by_index_sector(db):
+    closes = [100 + i * 0.1 for i in range(300)]  # SYNTHETIC prices
+    provider = FakeProvider({"TSCO": make_rows(closes), "HSBA": make_rows(closes[::-1]), "ISF": make_rows(closes)})
+    for s in ("TSCO", "HSBA", "ISF"):
+        ingest_symbol(db, provider, s, market="UK", now=AFTER_LAST_CLOSE)
+    assert insights.listings()[("TSCO", "UK")] == ("Tesco", "Retail")
+    h = insights.heatmap(db, "UK")
+    assert {t["group"]: t["stocks"] for t in h["tiles"]} == {"Retail": 1, "Banks & lending": 1}  # index fund ISF left out
+    assert all(t["worst"] == [] for t in h["tiles"])  # a one-stock group doesn't list it as best and worst
+    assert "FTSE 100" in h["grouping"]

@@ -1,7 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
 from functools import lru_cache
-from pathlib import Path as PathLib
 from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -30,6 +29,7 @@ from app.services.feeds import (COVERAGE, NEWS_TTL, is_stale, last_refresh, list
                                 refresh_headlines)
 from app.services.auth import AuthError, CodeRequired, admin_role, is_admin, login, login_code, logout, register, user_for_token
 from app.services.ingestion import ingest_symbol
+from app.services.insights import listings
 from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
 from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
 from app.services.validation import (CalendarCoverageError, get_calendar, last_completed_session,
@@ -282,19 +282,6 @@ def outlook_stock(session: Annotated[Session, Depends(get_session)],
             "judge": p["judge"], "disclaimer": p["disclaimer"], **stock}
 
 
-@lru_cache
-def company_names() -> dict[tuple[str, str], str]:
-    """(symbol, market) -> company name, from the '# Name | Sector' comments in the universe files."""
-    names = {}
-    for market, file in (("US", "us_sp500.txt"), ("UK", "uk_core.txt"), ("IN", "in_core.txt")):
-        path = PathLib(__file__).parent.parent / "universe" / file
-        for line in path.read_text().splitlines() if path.exists() else []:
-            symbol, _, rest = line.partition("#")
-            if symbol.strip() and rest.strip():
-                names[(symbol.strip().upper(), market)] = rest.split("|")[0].strip()
-    return names
-
-
 @app.get("/api/v1/stocks")
 def search_stocks(
     session: Annotated[Session, Depends(get_session)],
@@ -303,7 +290,7 @@ def search_stocks(
     market: MarketCode | None = None,
 ) -> list[dict]:
     """Search stored instruments by symbol prefix or company name, in one market or all of them."""
-    names, symbol, words = company_names(), q.strip().upper(), q.strip().lower()
+    names, symbol, words = {k: n for k, (n, _) in listings().items()}, q.strip().upper(), q.strip().lower()
     # one or two letters would match half of all names: those stay ticker-only
     by_name = [k for k, n in names.items() if len(words) >= 3 and words in n.lower()]
     match = Instrument.symbol.startswith(symbol) if symbol else Instrument.symbol == ""

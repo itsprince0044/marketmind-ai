@@ -1,126 +1,141 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { MarketSummary } from "@/components/MarketSummary";
-import { EventList, HeadlineList } from "@/components/Headlines";
 import { Notice, Panel } from "@/components/ui";
-import { OutlookSection } from "@/components/OutlookSection";
-import { api, type MarketStatus, type MarketSummary as Summary, type CalendarResponse, type HeadlinesResponse, type Heatmap, type Outlook } from "@/lib/api";
-import { MarketMap } from "@/components/Insights";
+import { api, type Horizon, type MarketStatus, type PredictionRow, type Predictions } from "@/lib/api";
 import { exchangeTime, sessionDate } from "@/lib/format";
-import { marketOf, marketQuery, withMarket, type MarketCode } from "@/lib/market";
+import { HORIZON, modelName, onThousand, share } from "@/lib/models";
 
-type SP = Promise<Record<string, string | string[] | undefined>>;
-
-export default function Dashboard({ searchParams }: PageProps<"/">) {
+export default function PredictionsPage({ searchParams }: PageProps<"/">) {
   return (
-    <Suspense fallback={<div className="h-12 rounded-md bg-panel" />}>
-      <Market searchParams={searchParams} />
+    <Suspense fallback={<p className="text-muted">Loading predictions…</p>}>
+      <Home searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Market({ searchParams }: { searchParams: SP }) {
-  const market = marketOf(await searchParams);
-  const status = await api<MarketStatus>(`/api/v1/market/status?market=${market}`);
-  if (!status.ok) return <Notice>{status.error}</Notice>;
-  const s = status.data;
+async function Home({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const sp = await searchParams;
+  const h: Horizon = sp.h === "1d" ? "1d" : "oc";
+  const [res, status] = await Promise.all([api<Predictions>(`/api/v1/predictions?horizon=${h}`), api<MarketStatus>("/api/v1/market/status")]);
+  if (!res.ok) return <Notice>{res.error}</Notice>;
+  const p = res.data;
+  const up = p.items.slice(0, 15);
+  const down = p.items.slice(-15).reverse();
 
   return (
-    <div className="space-y-6">
-      <StatusBar s={s} />
-      {s.calendar_warning && <Notice kind="warn">{s.calendar_warning}</Notice>}
-      <Suspense fallback={<div className="h-40 rounded-md bg-panel" />}>
-        <SummarySection market={market} />
-      </Suspense>
-      <Suspense fallback={<div className="h-40 rounded-md bg-panel" />}>
-        <MapSection market={market} />
-      </Suspense>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
-          <LatestHeadlines market={market} />
-        </Suspense>
-        <Suspense fallback={<div className="h-48 rounded-md bg-panel" />}>
-          <ComingUp market={market} />
-        </Suspense>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Today&apos;s predictions</h1>
+          <p className="text-sm text-muted">
+            {p.target_session ? <>For the trading day of <span className="text-ink">{sessionDate(p.target_session)}</span>, US stocks</> : "No predictions yet"}
+            {status.ok && !status.data.is_open && status.data.next_open && <> · market opens {exchangeTime(status.data.next_open, status.data.exchange_timezone)}</>}
+          </p>
+        </div>
+        <nav className="flex rounded-md border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
+          {(["oc", "1d"] as Horizon[]).map((k) => (
+            <Link key={k} href={k === "oc" ? "/" : "/?h=1d"} aria-current={k === h ? "page" : undefined}
+              className={`rounded px-3 py-1.5 ${k === h ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"}`}>
+              {HORIZON[k].short}
+            </Link>
+          ))}
+        </nav>
       </div>
-      <p className="text-xs text-muted">
-        More: <Link href={withMarket("/scanner", market)} className="underline hover:text-ink">gainers, decliners, most active and unusual volume</Link>.
-        Prices: {s.data_source}. {s.note}
-      </p>
+
+      <Honesty p={p} />
+
+      {p.items.length === 0 ? (
+        <Notice kind="info">
+          No {HORIZON[h].long.toLowerCase()} predictions are stored yet. They are made every night after the US close.
+        </Notice>
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+            <Panel title="Most likely to rise"><Rows rows={up} h={h} /></Panel>
+            <Panel title="Most likely to fall"><Rows rows={down} h={h} /></Panel>
+          </div>
+          <details className="rounded-md border border-line bg-panel">
+            <summary className="cursor-pointer select-none px-3 py-2 text-sm text-muted hover:text-ink">
+              All {p.items.length} stocks, most likely to rise first
+            </summary>
+            <div className="border-t border-line"><Rows rows={p.items} h={h} /></div>
+          </details>
+        </>
+      )}
+
+      <Panel title="How a prediction is made">
+        <ol className="grid gap-3 p-3 text-sm md:grid-cols-4">
+          {[
+            ["1. Collect", "Every evening after the US close: each stock's prices and volume, the S&P 500, and each company's SEC filings."],
+            ["2. Measure", "Turn them into 32 numbers per stock, each tied to a factor that moves prices. See Factors."],
+            ["3. Weigh", "A model trained on years of past days weighs those numbers into a chance of the price ending higher."],
+            ["4. Check", "Next day we compare every prediction with what really happened. See Track record."],
+          ].map(([t, d]) => <li key={t}><p className="font-medium">{t}</p><p className="text-muted">{d}</p></li>)}
+        </ol>
+        <p className="border-t border-line px-3 py-2 text-xs text-muted">
+          <Link href="/factors" className="text-accent hover:underline">Factors →</Link>{" · "}
+          <Link href="/accuracy" className="text-accent hover:underline">Track record →</Link>{" · "}
+          <Link href="/terms" className="text-accent hover:underline">Words we use →</Link>
+        </p>
+      </Panel>
+      <p className="text-xs text-muted">{p.disclaimer}</p>
     </div>
   );
 }
 
-async function MapSection({ market }: { market: MarketCode }) {
-  const res = await api<Heatmap>(`/api/v1/market/heatmap?market=${market}`);
-  return res.ok ? <MarketMap h={res.data} market={market} /> : null;
-}
-
-async function SummarySection({ market }: { market: MarketCode }) {
-  const res = await api<Summary>(`/api/v1/market/summary?market=${market}`);
-  const outlook = market === "US" && (
-    <Suspense fallback={<div className="h-72 rounded-md bg-panel" />}>
-      <WeeklyOutlook />
-    </Suspense>
-  );
-  return res.ok ? <MarketSummary s={res.data} market={market}>{outlook}</MarketSummary> : <><Notice>{res.error}</Notice>{outlook}</>;
-}
-
-async function WeeklyOutlook() {
-  const res = await api<Outlook>("/api/v1/outlook");
-  return res.ok ? <OutlookSection o={res.data} /> : <Notice>{res.error}</Notice>;
-}
-
-async function LatestHeadlines({ market }: { market: MarketCode }) {
-  const res = await api<HeadlinesResponse>(`/api/v1/headlines?limit=8${marketQuery(market)}`);
+function Honesty({ p }: { p: Predictions }) {
+  const b = p.backtest?.overall;
+  const live = p.live_90d?.overall;
+  const reliable = p.backtest?.verdict.reliable;
   return (
-    <Panel title="Latest headlines" right={<Link href={withMarket("/news", market)} className="text-xs text-muted hover:text-ink">All news →</Link>}>
-      {!res.ok ? (
-        <div className="p-3"><Notice>{res.error}</Notice></div>
-      ) : (
-        <HeadlineList items={res.data.items} market={market} empty={<>No headlines yet. Run <code>python -m app.feeds</code> in <code>backend/</code>.</>} />
-      )}
-    </Panel>
+    <section className={`rounded-md border p-4 ${reliable ? "border-up/40 bg-up/5" : "border-accent/40 bg-accent/5"}`}>
+      <p className="font-medium">
+        {!b ? "This model hasn't been tested yet, so treat every chance below as unproven."
+          : reliable ? `In testing, this model beat a simple guess: right ${share(b.accuracy)} of the time vs ${share(b.naive_accuracy)}.`
+          : `Honest warning: in testing, this model was right ${share(b.accuracy)} of the time. Always guessing "${b.up_rate >= 0.5 ? "up" : "down"}" was right ${share(b.naive_accuracy)}.`}
+      </p>
+      <p className="mt-1 text-sm text-muted">
+        {p.backtest && <>Tested on {p.backtest.symbols} stocks, {sessionDate(p.backtest.first_test_date)} to {sessionDate(p.backtest.last_test_date)}, on days the model never saw. </>}
+        {live ? <>Last 90 days for real: right {share(live.accuracy)} of {live.n.toLocaleString()} predictions. </> : null}
+        {!reliable && "So a 55% here is only a slight lean, not a sure thing. Never put in money you can't afford to lose."}
+        {" "}Model: {modelName(p.model)}.
+      </p>
+    </section>
   );
 }
 
-async function ComingUp({ market }: { market: MarketCode }) {
-  const res = await api<CalendarResponse>(`/api/v1/calendar?days_back=0&days_ahead=14${marketQuery(market)}`);
+function Rows({ rows, h }: { rows: PredictionRow[]; h: Horizon }) {
   return (
-    <Panel title="Coming up · next 14 days" right={<Link href={withMarket("/calendar", market)} className="text-xs text-muted hover:text-ink">Calendar →</Link>}>
-      {!res.ok ? (
-        <div className="p-3"><Notice>{res.error}</Notice></div>
-      ) : (
-        <>
-          <EventList events={res.data.events} market={market}
-            empty={market === "US" ? "No earnings or ex-dividend dates for tracked stocks in the next 14 days." : "No free source for upcoming earnings or dividend dates in this market."} />
-          <p className="border-t border-line px-3 py-2 text-xs text-muted">{res.data.coverage}</p>
-        </>
-      )}
-    </Panel>
-  );
-}
-
-function StatusBar({ s }: { s: MarketStatus }) {
-  const next = s.is_open ? s.next_close : s.next_open;
-  return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md border border-line bg-panel px-4 py-3">
-      <span className="font-medium">{s.name}</span>
-      <span className="flex items-center gap-2">
-        <span className={`h-2 w-2 rounded-full ${s.is_open ? "bg-up" : "bg-muted"}`} aria-hidden />
-        {s.is_open == null ? "Session unknown" : s.is_open ? "Market open" : "Market closed"}
-      </span>
-      <span className="text-muted">
-        Exchange time <span className="num text-ink">{exchangeTime(s.exchange_time, s.exchange_timezone)}</span>
-      </span>
-      {next && (
-        <span className="text-muted">
-          {s.is_open ? "Closes" : "Opens"} <span className="num text-ink">{exchangeTime(next, s.exchange_timezone)}</span>
-        </span>
-      )}
-      <span className="ml-auto rounded border border-accent/40 px-2 py-0.5 text-xs text-accent">
-        End-of-day data · last session {s.last_completed_session ? sessionDate(s.last_completed_session) : "unknown"}
-      </span>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="text-xs text-muted">
+          <tr className="border-b border-line">
+            <th scope="col" className="px-3 py-2 text-left font-normal">Stock</th>
+            <th scope="col" className="px-3 py-2 text-right font-normal">Chance it rises</th>
+            <th scope="col" className="px-3 py-2 text-right font-normal">On a pretend $1,000</th>
+            <th scope="col" className="hidden px-3 py-2 text-left font-normal sm:table-cell">Biggest reasons</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const lean = r.p_up >= 0.5;
+            return (
+              <tr key={r.symbol} className="border-b border-line/60 last:border-0">
+                <td className="px-3 py-2"><Link href={`/stock/${r.symbol}?h=${h}`} className="font-semibold hover:text-accent">{r.symbol}</Link></td>
+                <td className={`num px-3 py-2 text-right ${Math.abs(r.p_up - 0.5) < 0.02 ? "text-muted" : lean ? "text-up" : "text-down"}`}>{share(r.p_up)}</td>
+                <td className="num px-3 py-2 text-right whitespace-nowrap text-muted">{onThousand(r.move_low_pct)} to {onThousand(r.move_high_pct)}</td>
+                <td className="hidden px-3 py-2 text-xs text-muted sm:table-cell">
+                  {(lean ? r.up_reasons : r.down_reasons).slice(0, 2).join(" · ") || "—"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">
+        &ldquo;On a pretend $1,000&rdquo;: {h === "oc" ? "bought at the open and sold at the close" : "held from the last close to the next close"},
+        the move stays inside this range on about 9 days in 10. It is a range, not a promise, and not a suggestion to buy.
+      </p>
     </div>
   );
 }

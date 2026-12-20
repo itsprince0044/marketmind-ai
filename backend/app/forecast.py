@@ -5,6 +5,7 @@
     python -m app.forecast predict                          # forecast the next session
 
     python -m app.forecast backtest                         # walk-forward evaluation (run occasionally)
+    python -m app.forecast factors                          # does each factor group help? (after a backtest)
 
     python -m app.forecast nightly      # all of the above except backtest, for every market that is due.
                                         # Safe to run hourly: scripts/install_nightly.sh schedules it.
@@ -26,13 +27,14 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.markets import MARKETS
-from app.forecasting.service import predict_next, run_backtest, score_predictions
+from app.forecasting.service import factor_study, predict_next, run_backtest, score_predictions
 from app.ingest import read_universe
 from app.models import Instrument, Prediction
 from app.providers.base import ProviderError
 from app.providers.yahoo import market_provider
 from app.services.ingestion import ingest_symbol
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
+from app.studies import fundamentals as fu
 
 log = logging.getLogger(__name__)
 SETTLE = timedelta(hours=1)  # wait after the close so the provider's final (post-auction) bar is published
@@ -77,6 +79,11 @@ def nightly(session: Session, now: datetime) -> int:
                     failed.append(symbol)
                     log.warning("%s %s: %s", market, symbol, exc)
             scored = score_predictions(session)
+            if market == "US" and get_settings().sec_user_agent:  # the model reads company filings from disk
+                try:
+                    log.info("US filings: %s", fu.fetch_all(get_settings().sec_user_agent, refresh_days=6))
+                except (ProviderError, OSError, ValueError) as exc:  # old filings beat no forecast
+                    log.warning("US filings refresh failed, using stored ones: %s", exc)
             made = predict_next(session, datetime.now(timezone.utc), market)
             log.info("%s: ingested %d/%d, scored %d, stored %d forecasts%s", market, len(symbols) - len(failed),
                      len(symbols), scored, len(made), "" if made else " (no current data yet: retried next run)")
@@ -89,7 +96,7 @@ def nightly(session: Session, now: datetime) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="MarketMind forecasting")
-    parser.add_argument("command", choices=["backtest", "predict", "score", "nightly"])
+    parser.add_argument("command", choices=["backtest", "factors", "predict", "score", "nightly"])
     parser.add_argument("--market", choices=list(MARKETS), default="US")
     args = parser.parse_args()
     logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(message)s")
@@ -100,6 +107,10 @@ def main() -> int:
             if args.command == "backtest":
                 for version, m in run_backtest(session, args.market).items():
                     print(version, json.dumps(m["overall"]), "\n  ->", m["verdict"]["reason"])
+            elif args.command == "factors":
+                for h, res in factor_study(session, args.market)["horizons"].items():
+                    for group, r in res.items():
+                        print(h, group, json.dumps(r))
             elif args.command == "nightly":
                 return 1 if nightly(session, datetime.now(timezone.utc)) else 0
             elif args.command == "predict":

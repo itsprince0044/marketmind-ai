@@ -5,6 +5,7 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql+psy
 os.environ["TWELVEDATA_API_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""  # never call a real AI from tests, whatever .env holds
 os.environ["SMTP_HOST"] = ""  # tests never send real email
+os.environ["SEC_USER_AGENT"] = ""  # nor download SEC filings
 os.environ["AUTH_REQUIRED"] = "false"  # endpoint tests skip sign-in; test_auth turns it back on
 
 from datetime import datetime, timezone  # noqa: E402
@@ -22,13 +23,14 @@ SESSIONS = [s.date() for s in get_calendar("XNYS").sessions_in_range("2024-01-02
 AFTER_LAST_CLOSE = datetime(2025, 7, 1, 0, 0, tzinfo=timezone.utc)
 
 
-def make_rows(closes, volumes=None, sessions=SESSIONS):
+def make_rows(closes, volumes=None, sessions=SESSIONS, opens=None):
     sessions = sessions[-len(closes):]
     volumes = volumes or [1_000_000] * len(closes)
+    opens = opens or closes
     return [
-        {"date": d.isoformat(), "open": str(c), "high": str(c * 1.01), "low": str(c * 0.99),
+        {"date": d.isoformat(), "open": str(o), "high": str(max(o, c) * 1.01), "low": str(min(o, c) * 0.99),
          "close": str(c), "volume": str(v)}
-        for d, c, v in zip(sessions, closes, volumes)
+        for d, c, v, o in zip(sessions, closes, volumes, opens)
     ]
 
 

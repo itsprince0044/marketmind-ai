@@ -5,15 +5,14 @@ import { AuthForm } from "@/components/AuthForm";
 import { HeroMark } from "@/components/HeroMark";
 import { RisingChart } from "@/components/RisingChart";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { Tape } from "@/components/Tape";
 import { api, type User } from "@/lib/api";
 
-export const metadata: Metadata = { title: "The market, as it is" };
+export const metadata: Metadata = { title: "Stock predictions, shown honestly" };
 
 const PILLARS = [
-  { n: "01", title: "Facts", body: "Prices, filings, headlines and dividend dates, each labelled with its source and time. Nothing invented." },
-  { n: "02", title: "Context", body: "What moved, where the money went and what looks unusual, in plain words after every close." },
-  { n: "03", title: "Odds", body: "Next-session forecasts shown as a range, with their real track record. Even when it says “coin flip”." },
+  { n: "01", title: "Predict", body: "Every night: the chance each S&P 500 stock ends higher, buying at the open and selling at the close, or holding to the next close." },
+  { n: "02", title: "Explain", body: "Every factor behind each prediction, from price trends to company filings, with which way it pushed." },
+  { n: "03", title: "Prove", body: "How often each model was right, tested on years of past days and checked every day for real. Even when it is a coin flip." },
 ];
 
 export default function Welcome() {
@@ -41,18 +40,18 @@ export default function Welcome() {
             </span>
           </div>
           <h1 id="hero-title" className="mm-rise text-[2.6rem] font-semibold leading-[1.04] tracking-tight sm:text-6xl" style={{ animationDelay: "150ms" }}>
-            See the market<br /><span className="text-accent">as it is.</span>
+            Stock predictions,<br /><span className="text-accent">shown honestly.</span>
           </h1>
           <p className="mm-rise mt-5 max-w-xl text-base leading-relaxed text-muted sm:text-lg" style={{ animationDelay: "300ms" }}>
-            Real prices, sourced news and honest odds for 500+ US stocks. Every number
-            tells you where it came from, and every forecast shows how often it has been right.
+            The chance each of 500 US stocks rises tomorrow, every factor behind it,
+            and how often the model has really been right.
           </p>
         </section>
 
         <section aria-label="Sign in or create an account" style={{ animationDelay: "350ms" }}
           className="mm-rise w-full max-w-md justify-self-center lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-center lg:justify-self-end">
-          <h2 className="mb-1 text-xl font-semibold">Start with the facts</h2>
-          <p className="mb-4 text-sm text-muted">Sign in to open your dashboard, scanner, calendar and forecasts.</p>
+          <h2 className="mb-1 text-xl font-semibold">See today&apos;s predictions</h2>
+          <p className="mb-4 text-sm text-muted">Sign in to open the predictions, their factors and their track record.</p>
           <AuthForm />
         </section>
 
@@ -69,11 +68,9 @@ export default function Welcome() {
         </ol>
       </main>
 
-      <Suspense fallback={<div className="h-[61px] border-t border-line bg-panel/80" />}><Tape /></Suspense>
-
       <footer className="relative border-t border-line px-5 py-4 text-center text-xs text-muted">
-        End-of-day data for research and learning. Not investment advice: MarketMind shows what happened and how
-        uncertain the next move is, never what to buy.
+        Predictions from end-of-day data, for learning. Not investment advice: MarketMind shows what a model thinks
+        and how often it was right, never what to buy.
       </footer>
     </div>
   );

@@ -227,7 +227,9 @@ export type Forecast = {
   p_up: number;
   p_down: number;
   last_close: number;
-  range_90: { low: number; high: number; method: string };
+  range_90: { low: number; high: number; unit: "price" | "pct_from_open"; method: string };
+  features: Record<string, number | null>;
+  contributions: Record<string, number>;
   positive_factors: Factor[];
   negative_factors: Factor[];
   outcome: { actual_close: number; actual_return_pct: number; went_up: boolean } | null;
@@ -237,6 +239,8 @@ export type StockForecast = {
   market: string;
   exchange_timezone: string;
   primary_model: string;
+  primary_models: Record<Horizon, string>;
+  feature_labels: Record<string, string>;
   forecasts: Forecast[];
   backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string }>;
   live_90d: Record<string, { overall: Metrics | null; verdict: Verdict }>;
@@ -245,7 +249,25 @@ export type StockForecast = {
   disclaimer: string;
 };
 export type RecentCheck = { symbol: string; target_session: string; p_up: number; said: "up" | "down"; actual_return_pct: number; went_up: boolean; right: boolean; in_range: boolean };
-export type Performance = { window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; disclaimer: string };
+export type Horizon = "oc" | "1d";
+export type PredictionRow = { symbol: string; p_up: number; last_close: number; move_low_pct: number; move_high_pct: number;
+  as_of_session: string; up_reasons: string[]; down_reasons: string[] };
+export type Predictions = {
+  market: string; horizon: Horizon; model: string; target_session: string | null; made_at: string | null;
+  backtest: { overall: Metrics | null; verdict: Verdict; first_test_date: string; last_test_date: string; symbols: number } | null;
+  live_90d: { overall: Metrics | null; verdict: Verdict } | null;
+  items: PredictionRow[]; disclaimer: string;
+};
+export type FactorTest = { brier_gain: number; se: number; accuracy_without: number; accuracy_gain_pts: number;
+  result: "helped" | "hurt" | "no clear effect" };
+export type FactorStatus = "in_model" | "no_history" | "can_add" | "cannot";
+export type FactorBoard = {
+  factors: { name: string; status: FactorStatus; how: string; inputs: { key: string; label: string }[];
+    tested: Partial<Record<Horizon, FactorTest>> }[];
+  study: { created_at: string; first_date: string; last_date: string; symbols: number; model: string;
+    horizons: Record<Horizon, { all: { accuracy: number; brier: number; n: number } }> } | null;
+};
+export type Performance = { horizon: Horizon; window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; disclaimer: string };
 
 export type ToolCall = { name: string; input: Record<string, unknown>; ok: boolean; retrieved_at?: string | null; error?: string };
 

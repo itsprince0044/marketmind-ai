@@ -67,17 +67,6 @@ def test_daily_errors(client):
                       params={"start_date": "2025-02-01", "end_date": "2025-01-01"}).status_code == 422
 
 
-def test_scanner_endpoint(client):
-    use_provider(FakeProvider({"AAPL": ROWS}))
-    client.get("/api/v1/stocks/AAPL/daily")
-    body = client.get("/api/v1/scanner", params={"signal": "gainers"}).json()
-    assert body["stale_symbols"] == ["AAPL"] and body["results"] == []  # synthetic data is old
-    body = client.get("/api/v1/scanner", params={"signal": "gainers", "include_stale": True, "min_price": 1}).json()
-    assert body["results"][0]["symbol"] == "AAPL" and body["data_type"] == "end_of_day"
-    assert client.get("/api/v1/scanner", params={"signal": "nope"}).status_code == 422
-    assert client.get("/api/v1/scanner", params={"sort": "nope"}).status_code == 422
-
-
 def test_health(client):
     assert client.get("/health").json() == {"status": "ok", "database": "ok"}
 
@@ -149,8 +138,3 @@ def test_market_status(client):
     assert body["exchange_timezone"] == "America/New_York"
     assert isinstance(body["is_open"], bool)
     assert body["next_open"] and body["next_close"] and body["last_completed_session"]
-
-
-def test_scanner_signals(client):
-    body = client.get("/api/v1/scanner/signals").json()
-    assert "unusual_volume" in body and "buyers or sellers" in body["unusual_volume"]

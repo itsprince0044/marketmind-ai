@@ -6,7 +6,6 @@ the scanner). A former member is only used when Yahoo still has it AND Yahoo's c
 Wikipedia's, because tickers get reused by other companies.
 """
 
-import csv
 import logging
 import re
 import time

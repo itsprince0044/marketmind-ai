@@ -11,16 +11,27 @@ from sklearn.preprocessing import StandardScaler
 from app.forecasting.dataset import FEATURE_COLUMNS
 
 # Bump the version whenever features, parameters or targets change: records stay comparable.
+# v2: company-filing and open-to-close features. Records of v1 forecasts stay as they were.
 VERSIONS = {
-    "base_rate": "base_rate-v1",  # P(up) = share of up sessions in the training data. The bar to beat.
-    "logistic": "logistic-v1",  # statistical baseline: regularised linear model
-    "lightgbm": "lightgbm-v1",  # gradient-boosted trees
+    "base_rate": "base_rate-v2",  # P(up) = share of up sessions in the training data. The bar to beat.
+    "logistic": "logistic-v2",  # statistical baseline: regularised linear model
+    "lightgbm": "lightgbm-v2",  # gradient-boosted trees
 }
 
 
+def version(name: str, horizon: str = "1d") -> str:
+    """'logistic-v2' for close-to-close, 'logistic-oc-v2' for buy-at-open, sell-at-close."""
+    return VERSIONS[name] if horizon == "1d" else VERSIONS[name].replace("-v", f"-{horizon}-v")
+
+
+def horizon_of(model_version: str) -> str:
+    return "oc" if "-oc-" in model_version else "1d"
+
+
 class Forecaster:
-    def __init__(self, name: str):
+    def __init__(self, name: str, features: list[str] | None = None):
         self.name, self.version = name, VERSIONS[name]
+        self.features = features or FEATURE_COLUMNS
         self._p = 0.5
         if name == "logistic":
             self.model = Pipeline([
@@ -41,21 +52,21 @@ class Forecaster:
         if self.model is None or y.nunique() < 2:
             self.model, self._p = None, float(y.mean()) if len(y) else 0.5
         else:
-            self.model.fit(X[FEATURE_COLUMNS], y.astype(int))
+            self.model.fit(X[self.features], y.astype(int))
         return self
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         if self.model is None:
             return np.full(len(X), self._p)
-        return self.model.predict_proba(X[FEATURE_COLUMNS])[:, 1]
+        return self.model.predict_proba(X[self.features])[:, 1]
 
     def explain(self, X: pd.DataFrame) -> list[dict[str, float]]:
         """Per-row contribution of each feature to the log-odds of 'up' (positive = pushes towards up)."""
         if self.model is None:
             return [{} for _ in range(len(X))]
         if self.name == "lightgbm":
-            contrib = self.model.predict_proba(X[FEATURE_COLUMNS], pred_contrib=True)[:, :-1]  # last col = bias
+            contrib = self.model.predict_proba(X[self.features], pred_contrib=True)[:, :-1]  # last col = bias
         else:
-            scaled = self.model[:-1].transform(X[FEATURE_COLUMNS])
+            scaled = self.model[:-1].transform(X[self.features])
             contrib = scaled * self.model[-1].coef_[0]
-        return [dict(zip(FEATURE_COLUMNS, map(float, row))) for row in contrib]
+        return [dict(zip(self.features, map(float, row))) for row in contrib]

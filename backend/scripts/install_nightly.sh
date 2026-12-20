@@ -30,7 +30,7 @@ cat > "$PLIST" <<PLIST
   <key>ProgramArguments</key>
   <array>
     <string>/bin/sh</string><string>-c</string>
-    <string>cd "$BACKEND" &amp;&amp; .venv/bin/python -m app.forecast nightly; .venv/bin/python -m app.feeds; .venv/bin/python -m app.studies.forward run; .venv/bin/python -m app.studies.outlook run</string>
+    <string>cd "$BACKEND" &amp;&amp; .venv/bin/python -m app.forecast nightly; .venv/bin/python -m app.feeds; .venv/bin/python -m app.services.companies</string>
   </array>
   <key>WorkingDirectory</key><string>/</string><!-- the shell starts outside ~/Documents (macOS privacy), then cds -->
   <key>StartInterval</key><integer>3600</integer>

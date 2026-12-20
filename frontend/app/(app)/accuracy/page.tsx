@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { MODEL_NAMES } from "@/components/Briefing";
 import { Titled } from "@/components/Hint";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Evaluation, type Performance } from "@/lib/api";
+import { api, type Evaluation, type Horizon, type Performance } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
-import { MARKETS, marketOf, marketQuery, withMarket } from "@/lib/market";
+import { HORIZON, horizonOf, modelName } from "@/lib/models";
 
-export const metadata: Metadata = { title: "How good are our forecasts?" };
+export const metadata: Metadata = { title: "Track record" };
 
 const WINDOWS = [7, 30, 90, 365];
 const p = (v: number | null | undefined, d = 1) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
@@ -19,7 +18,7 @@ export default function AccuracyPage({ searchParams }: PageProps<"/accuracy">) {
       <div>
         <Titled title="How good are our forecasts?" as="h2" className="text-xl font-semibold" />
         <p className="text-muted">
-          Every evening the app guesses whether each stock will close higher the next day. Here we keep score, honestly.
+          Every evening the app predicts whether each stock will end higher: from the next open to its close, and from today&apos;s close to the next close. Here we keep score, honestly.
         </p>
       </div>
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
@@ -35,19 +34,30 @@ const of100 = (v: number | null | undefined) => (v == null ? "—" : `${Math.rou
 
 async function Tracker({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const market = marketOf(sp);
+  const h: Horizon = sp.h === "1d" ? "1d" : "oc";
   const raw = Number(sp.window);
   const window = WINDOWS.includes(raw) ? raw : 30;
-  const res = await api<Performance>(`/api/v1/forecasts/performance?window=${window}${marketQuery(market)}`);
+  const link = (q: { h?: Horizon; w?: number }) => `/accuracy?h=${q.h ?? h}&window=${q.w ?? window}`;
+  const res = await api<Performance>(`/api/v1/forecasts/performance?window=${window}&horizon=${h}`);
   if (!res.ok) return <Notice>{res.error}</Notice>;
-  const { live, backtest, primary, recent } = res.data;
+  const { primary, recent } = res.data;
+  const only = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([v]) => horizonOf(v) === h && !v.endsWith("-v1")));
+  const live = only(res.data.live), backtest = only(res.data.backtest);
   const bt = backtest[primary];
   const o = bt?.overall;
   const lv = live[primary]?.overall;
-  const name = MODEL_NAMES[primary]?.[0] ?? primary;
+  const name = modelName(primary);
 
   return (
     <div className="space-y-4">
+      <nav className="flex w-fit rounded-md border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
+        {(["oc", "1d"] as Horizon[]).map((k) => (
+          <Link key={k} href={link({ h: k })} aria-current={k === h ? "page" : undefined}
+            className={`rounded px-3 py-1.5 ${k === h ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"}`}>
+            {HORIZON[k].short}
+          </Link>
+        ))}
+      </nav>
       {o ? (
         <div className={`rounded-lg border px-4 py-3 ${bt.verdict.reliable ? "border-up/40 bg-up/10" : "border-accent/40 bg-accent/10"}`}>
           <p className="font-semibold">
@@ -93,7 +103,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
         right={
           <nav className="flex gap-1" aria-label="Window">
             {WINDOWS.map((w) => (
-              <Link key={w} href={withMarket(`/accuracy?window=${w}`, market)} aria-current={w === window ? "page" : undefined}
+              <Link key={w} href={link({ w })} aria-current={w === window ? "page" : undefined}
                 className={`rounded px-2 py-0.5 text-xs ${w === window ? "bg-raised text-ink" : "text-muted hover:text-ink"}`}>
                 {w}d
               </Link>
@@ -157,21 +167,22 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
             <Panel title="Walk-forward backtest (out-of-sample)">
               <MetricsTable rows={backtest} />
               <p className="border-t border-line px-3 py-2 text-xs text-muted">
-                Tested {sessionDate(bt?.first_test_date ?? "")} – {sessionDate(bt?.last_test_date ?? "")} on {bt?.symbols.join(", ")} ·
+                Tested {sessionDate(bt?.first_test_date ?? "")} – {sessionDate(bt?.last_test_date ?? "")} on {bt?.symbols.length} stocks ·
                 retrained every {bt?.config.refit_every_sessions} sessions on all earlier data ({bt?.config.window} window) ·
                 first {bt?.config.min_train_sessions} sessions used only for training · target: {bt?.config.target}
               </p>
             </Panel>
           )}
           {Object.entries(backtest).map(([version, b]) => (
-            <Panel key={version} title={`${version}: details`}>
+            <Panel key={version} title={`${modelName(version)}: details`}>
               <div className="grid gap-4 p-3 sm:grid-cols-2 xl:grid-cols-4">
                 <Breakdown title="Calibration (forecast vs what happened)"
                   rows={(b.calibration ?? []).map((c) => [`${p(c.mean_forecast)} forecast`, `${p(c.observed_up_rate)} went up`, `n=${c.n}`])} />
                 <Breakdown title="By market condition"
                   rows={Object.values(b.by_regime ?? {}).flatMap((g) => Object.entries(g).map(([k, v]) => [k, `${p(v.accuracy)} accuracy`, `n=${v.n}`]))} />
                 <Breakdown title="By stock"
-                  rows={Object.entries(b.by_symbol ?? {}).map(([k, v]) => [k, `${p(v.accuracy)} accuracy`, `n=${v.n}`])} />
+                  rows={Object.entries(b.by_symbol ?? {}).sort((x, y) => y[1].accuracy - x[1].accuracy).filter((_, i, a) => i < 8 || i >= a.length - 8)
+                    .map(([k, v]) => [k, `${p(v.accuracy)} accuracy`, `n=${v.n}`])} />
                 <Breakdown title="By industry"
                   rows={Object.entries(b.by_sector ?? {}).map(([k, v]) => [k, `${p(v.accuracy)} accuracy`, `n=${v.n}`])} />
               </div>
@@ -209,7 +220,7 @@ function MetricsTable({ rows }: { rows: Record<string, Evaluation> }) {
             const o = e.overall;
             return (
               <tr key={version} className="border-b border-line/60 last:border-0">
-                <td className="px-3 py-1.5">{version}</td>
+                <td className="px-3 py-1.5">{modelName(version)}</td>
                 <td className="px-3 py-1.5 text-right">{o?.n.toLocaleString() ?? "—"}</td>
                 <td className="px-3 py-1.5 text-right">{o ? `${p(o.accuracy)} ±${p(o.accuracy_ci95)}` : "—"}</td>
                 <td className="px-3 py-1.5 text-right">{p(o?.naive_accuracy)}</td>

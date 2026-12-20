@@ -3,6 +3,10 @@
 Row for (symbol, date t): features use only bars up to and including t (all indicators are
 backward-looking rolling windows). Target: return from close t to close t+1, where t+1 must be the
 very next exchange session. A forecast for row t is made after the close of t, before t+1 opens.
+Second target ("oc", buy at the open, sell at the close): return from the open of t+1 to the close of t+1.
+
+Company-filing features come from SEC XBRL facts, each used only from the day after the SEC received it,
+ranked against the other stocks on the same day (0 = lowest, 1 = highest) so sizes don't matter.
 """
 
 import numpy as np
@@ -14,28 +18,66 @@ from app.markets import MARKETS
 from app.models import CompanyProfile, Instrument, PriceBar
 from app.services.indicators import add_indicators
 from app.services.validation import get_calendar
+from app.studies import fundamentals as fu
 
 WARMUP = 252  # sessions dropped per symbol so every feature (incl. 52-week range) is defined
 
 FEATURES = {  # name -> readable label
-    "ret_1d": "Last session return (%)",
-    "ret_5d": "5-session return (%)",
-    "ret_20d": "20-session return (%)",
-    "rsi_14": "RSI 14",
-    "macd_hist_pct": "MACD histogram (% of price)",
-    "dist_sma_20": "Distance from SMA 20 (%)",
-    "dist_sma_50": "Distance from SMA 50 (%)",
-    "dist_sma_200": "Distance from SMA 200 (%)",
-    "relative_volume": "Relative volume",
-    "volatility_20d": "20-day volatility (ann. %)",
-    "change_zscore": "Last move vs typical (σ)",
-    "pct_from_52w_high": "Distance from 52-week high (%)",
-    "pct_from_52w_low": "Distance from 52-week low (%)",
-    "mkt_ret_1d": "Market index last session return (%)",
-    "mkt_ret_5d": "Market index 5-session return (%)",
-    "mkt_dist_sma_50": "Market index distance from SMA 50 (%)",
+    "ret_1d": "Last day's price move (%)",
+    "ret_5d": "Price move over 5 days (%)",
+    "ret_20d": "Price move over 20 days (%)",
+    "rsi_14": "Momentum (RSI 14)",
+    "macd_hist_pct": "Short-term trend (MACD, % of price)",
+    "dist_sma_20": "Price vs its 20-day average (%)",
+    "dist_sma_50": "Price vs its 50-day average (%)",
+    "dist_sma_200": "Price vs its 200-day average (%)",
+    "relative_volume": "Trading volume vs normal (×)",
+    "volatility_20d": "How bumpy lately (yearly %)",
+    "change_zscore": "Last move vs a typical day (σ)",
+    "pct_from_52w_high": "Below its 52-week high (%)",
+    "pct_from_52w_low": "Above its 52-week low (%)",
+    "oc_ret_1d": "Last day's open-to-close move (%)",
+    "gap_1d": "Last day's opening jump (%)",
+    "oc_vol_20d": "Typical open-to-close swing (yearly %)",
+    "mkt_ret_1d": "S&P 500 last day (%)",
+    "mkt_ret_5d": "S&P 500 over 5 days (%)",
+    "mkt_dist_sma_50": "S&P 500 vs its 50-day average (%)",
+    # company filings, ranked 0-1 against the day's other stocks
+    "f_ey": "Profit vs share price (rank)",
+    "f_sy": "Sales vs share price (rank)",
+    "f_cfy": "Cash flow vs share price (rank)",
+    "f_bm": "Book value vs share price (rank)",
+    "f_gpa": "Gross profit vs assets (rank)",
+    "f_roa": "Profit vs assets (rank)",
+    "f_accruals": "Profit not backed by cash (rank)",
+    "f_rev_growth": "Sales growth, year on year (rank)",
+    "f_asset_growth": "Asset growth, year on year (rank)",
+    "f_sue": "Last earnings surprise (rank)",
+    "f_equity_ratio": "Owned outright, low debt (rank)",
+    "f_share_change": "Share count change, buybacks (rank)",
+    "f_days_since_report": "Days since last earnings report",
+}
+FUND = {"f_ey": "ey", "f_sy": "sy", "f_cfy": "cfy", "f_bm": "bm", "f_gpa": "gpa", "f_roa": "roa", "f_accruals": "accruals",
+        "f_rev_growth": "rev_growth", "f_asset_growth": "asset_growth", "f_sue": "sue", "f_equity_ratio": "equity_ratio",
+        "f_share_change": "share_change"}
+
+# Which of the common "what moves a stock" factors each feature stands for. The factor page reads this.
+GROUPS = {
+    "Supply and demand": ["ret_1d", "ret_5d", "ret_20d", "dist_sma_20", "dist_sma_50", "dist_sma_200",
+                          "pct_from_52w_high", "pct_from_52w_low", "oc_ret_1d", "gap_1d"],
+    "Investor sentiment and market psychology": ["rsi_14", "macd_hist_pct", "change_zscore"],
+    "Market liquidity and trading volume": ["relative_volume", "volatility_20d", "oc_vol_20d"],
+    "Market cycles (bull and bear markets)": ["mkt_ret_1d", "mkt_ret_5d", "mkt_dist_sma_50"],
+    "Company earnings and revenue": ["f_ey", "f_sy", "f_rev_growth", "f_sue", "f_days_since_report"],
+    "Profit margins and debt levels": ["f_gpa", "f_roa", "f_cfy", "f_accruals", "f_equity_ratio", "f_bm", "f_asset_growth"],
+    "Dividends and share buybacks": ["f_share_change"],
+}
+HORIZONS = {  # what each forecast type predicts: (up/down label column, return column, volatility for its range)
+    "1d": ("target_up", "target_return", "volatility_20d"),  # close today -> close next session
+    "oc": ("target_oc_up", "target_oc_return", "oc_vol_20d"),  # open next session -> close next session
 }
 FEATURE_COLUMNS = list(FEATURES)
+COLUMNS = ["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "target_return", "target_up", "target_oc_return", "target_oc_up"]
 
 
 def symbol_features(bars: pd.DataFrame, calendar_code: str = "XNYS") -> pd.DataFrame:
@@ -51,6 +93,10 @@ def symbol_features(bars: pd.DataFrame, calendar_code: str = "XNYS") -> pd.DataF
         f[f"dist_sma_{n}"] = (d["close"] / d[f"sma_{n}"] - 1) * 100
     for col in ("relative_volume", "volatility_20d", "change_zscore", "pct_from_52w_high", "pct_from_52w_low"):
         f[col] = d[col]
+    oc = (d["close"] / d["open"] - 1) * 100
+    f["oc_ret_1d"] = oc
+    f["gap_1d"] = (d["open"] / d["close"].shift(1) - 1) * 100
+    f["oc_vol_20d"] = np.log1p(oc / 100).rolling(20).std() * np.sqrt(252) * 100
 
     # target: next stored bar, only if it is the next exchange session (a gap would mix horizons)
     cal = get_calendar(calendar_code)
@@ -60,7 +106,22 @@ def symbol_features(bars: pd.DataFrame, calendar_code: str = "XNYS") -> pd.DataF
     valid = [n == expected_next.get(t) for t, n in zip(d["date"], next_date)]
     f["target_return"] = ((next_close / d["close"] - 1) * 100).where(valid)
     f["target_up"] = (f["target_return"] > 0).astype(float).where(f["target_return"].notna())
+    f["target_oc_return"] = oc.shift(-1).where(valid)
+    f["target_oc_up"] = (f["target_oc_return"] > 0).astype(float).where(f["target_oc_return"].notna())
     return f
+
+
+def add_filings(f: pd.DataFrame, symbol: str) -> pd.DataFrame:
+    """Company-filing values for one symbol's rows (NaN where there are no SEC facts on disk)."""
+    facts, splits = fu.load(symbol)
+    if facts is None:
+        return f.assign(**{k: np.nan for k in FUND}, f_days_since_report=np.nan)
+    daily = fu.daily_features(f[["date", "close"]].assign(date=pd.to_datetime(f["date"])), facts, splits)
+    out = f.reset_index(drop=True)
+    for k, col in FUND.items():
+        out[k] = daily[col].to_numpy()
+    out["f_days_since_report"] = daily["days_since_report"].to_numpy()
+    return out
 
 
 def market_features(bars: pd.DataFrame) -> pd.DataFrame:
@@ -85,7 +146,7 @@ def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
     ).all()
     raw = pd.DataFrame(rows, columns=["symbol", "calendar", "sector", "date", "open", "high", "low", "close", "volume"])
     if raw.empty:
-        return pd.DataFrame(columns=["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "target_return", "target_up"])
+        return pd.DataFrame(columns=COLUMNS)
 
     mkt = raw[raw["symbol"] == MARKETS[market].index_proxy]  # SPY for the US, ISF for the UK, ...
     mkt_f = market_features(mkt.reset_index(drop=True)) if len(mkt) > 50 else None
@@ -96,9 +157,12 @@ def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
         f = symbol_features(g.reset_index(drop=True), g["calendar"].iloc[0]).iloc[WARMUP:]
         f = f.merge(mkt_f, on="date", how="left") if mkt_f is not None else f.assign(
             mkt_ret_1d=np.nan, mkt_ret_5d=np.nan, mkt_dist_sma_50=np.nan)
+        f = add_filings(f, symbol) if market == "US" else f.assign(**{k: np.nan for k in FUND}, f_days_since_report=np.nan)
         frames.append(f.assign(symbol=symbol, sector=g["sector"].iloc[0] or "Unknown"))
     if not frames:
-        return pd.DataFrame(columns=["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "target_return", "target_up"])
+        return pd.DataFrame(columns=COLUMNS)
     out = pd.concat(frames, ignore_index=True)
     out[FEATURE_COLUMNS] = out[FEATURE_COLUMNS].replace([np.inf, -np.inf], np.nan)
-    return out[["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "target_return", "target_up"]]
+    out[list(FUND)] = out.groupby("date")[list(FUND)].rank(pct=True)  # vs the same day's other stocks
+    out[FEATURE_COLUMNS] = out[FEATURE_COLUMNS].astype("float32")  # ~2.5M rows: halve the memory
+    return out[COLUMNS]

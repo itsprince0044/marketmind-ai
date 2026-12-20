@@ -2,16 +2,11 @@ import logging
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
-from enum import StrEnum
 from typing import Annotated, Literal
-
-import anthropic
-import httpx
 
 import pandas as pd
 from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
@@ -19,19 +14,15 @@ from app.config import get_settings
 from app.db import check_database, get_session, init_db
 from app.models import IngestionRun, Instrument, PriceBar, User, UserSession
 from app.providers.base import MarketDataProvider, ProviderError
-from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.yahoo import market_provider
-from app.forecasting.service import latest_backtests, live_performance, primary_model, recent_checks, stock_forecast
+from app.forecasting.factors import factor_board
+from app.forecasting.service import (latest_backtests, latest_factor_study, live_performance, primary_model, recent_checks,
+                                     stock_forecast, todays_predictions)
 from app.services.indicators import compute_indicators
 from app.markets import MARKETS, UNSUPPORTED
-from app.providers.feeds import Feeds
-from app.services.feeds import (COVERAGE, NEWS_TTL, is_stale, last_refresh, list_events, list_headlines,
-                                refresh_headlines)
 from app.services.auth import AuthError, CodeRequired, admin_role, is_admin, login, login_code, logout, register, user_for_token
 from app.services.ingestion import ingest_symbol
-from app.services.insights import listings
-from app.services.news import CATEGORIES, ingest_news, list_news, needs_refresh
-from app.services.scanner import SIGNALS, SORTABLE, Filters, scan
+from app.services.companies import listings
 from app.services.validation import (CalendarCoverageError, get_calendar, last_completed_session,
                                      validate_daily_bars)
 
@@ -51,8 +42,8 @@ async def lifespan(_: FastAPI):
 
 
 # Readable without signing in: what the landing page needs, plus sign-up and sign-in themselves.
-PUBLIC_PATHS = {"/health", "/api/v1/markets", "/api/v1/market/status", "/api/v1/market/summary",
-                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/code", "/api/v1/email/unsubscribe"}
+PUBLIC_PATHS = {"/health", "/api/v1/markets", "/api/v1/market/status",
+                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/code"}
 
 
 def require_user(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
@@ -79,35 +70,17 @@ def require_admin(request: Request, session: Annotated[Session, Depends(get_sess
 app = FastAPI(
     title="MarketMind AI",
     version="0.3.0",
-    description="Market data, scanner, news, forecasts and research for US, UK and Indian stocks.",
+    description="Daily stock predictions, the factors behind them, and their track record.",
     lifespan=lifespan,
     dependencies=[Depends(require_user)],
 )
 
 MarketCode = Literal[tuple(MARKETS)]
-SignalName = StrEnum("SignalName", list(SIGNALS))
-SortField = StrEnum("SortField", SORTABLE)
-NewsCategory = StrEnum("NewsCategory", list(CATEGORIES))
-NewsLabel = Literal["bullish", "bearish", "uncertain"]
 
 
 @lru_cache
 def get_provider() -> MarketDataProvider | None:
     return market_provider(get_settings().twelvedata_api_key)
-
-
-@lru_cache  # one shared client: keeps the SEC ticker list cached and the rate limit global
-def get_sec_provider() -> SecEdgarProvider | None:
-    try:
-        return SecEdgarProvider(get_settings().sec_user_agent)
-    except ProviderError:
-        return None
-
-
-@lru_cache
-def get_claude() -> anthropic.AsyncAnthropic:
-    """Uses ANTHROPIC_API_KEY from .env if set, otherwise the SDK's own lookup (environment, `ant auth login`)."""
-    return anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key or None)
 
 
 @app.exception_handler(CalendarCoverageError)
@@ -243,45 +216,6 @@ def market_status(market: MarketCode = "US") -> dict:
     return out
 
 
-@app.get("/api/v1/market/summary")
-def market_summary_endpoint(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """Rule-based summary of the latest completed session: breadth, value flow, movers, attention, what to watch."""
-    from app.services.summary import market_summary
-
-    return market_summary(session, datetime.now(timezone.utc), market)
-
-
-@app.get("/api/v1/outlook")
-def outlook_endpoint(session: Annotated[Session, Depends(get_session)]) -> dict:
-    """The latest weekly outlook (US only), with its 5-year track record. A statistical outlook, not advice."""
-    from app.models import Outlook
-    from app.studies.forward import week_end
-
-    row = session.scalar(select(Outlook).order_by(Outlook.as_of.desc()).limit(1))
-    if row is None:
-        return {"available": False, "reason": "No outlook yet. It is built after each week's last close "
-                                              "(python -m app.studies.outlook build)."}
-    latest, _ = week_end(session, datetime.now(timezone.utc), strict=False)
-    body = {k: v for k, v in row.payload.items() if k != "stocks"}  # per-stock votes: /api/v1/outlook/stock/{symbol}
-    return {"available": True, "is_stale": bool(latest and latest > row.as_of), **body}
-
-
-@app.get("/api/v1/outlook/stock/{symbol}")
-def outlook_stock(session: Annotated[Session, Depends(get_session)],
-                  symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")]) -> dict:
-    """What each prediction agent says about one S&P 500 stock this week."""
-    from app.models import Outlook
-
-    row = session.scalar(select(Outlook).order_by(Outlook.as_of.desc()).limit(1))
-    stock = (row.payload.get("stocks") or {}).get(symbol.upper()) if row else None
-    if stock is None:
-        return {"available": False, "reason": "Agents only score S&P 500 members, once a week."}
-    p = row.payload
-    return {"available": True, "as_of": p["as_of"], "window_end": p["window_end"], "stocks_scored": p["stocks_scored"],
-            "agents": [{k: a[k] for k in ("key", "name", "idea", "weight", "up")} for a in p["agents"]],
-            "judge": p["judge"], "disclaimer": p["disclaimer"], **stock}
-
-
 @app.get("/api/v1/stocks")
 def search_stocks(
     session: Annotated[Session, Depends(get_session)],
@@ -392,128 +326,6 @@ def daily_history(
     }
 
 
-@app.get("/api/v1/scanner")
-def scanner(
-    session: Annotated[Session, Depends(get_session)],
-    filters: Annotated[Filters, Depends()],
-    signal: SignalName | None = None,
-    sort: SortField | None = None,
-    order: Literal["asc", "desc"] | None = None,
-    limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    include_stale: bool = False,
-    market: MarketCode = "US",
-) -> dict:
-    """Scan stored stocks in one market. Uses only data already ingested; run `python -m app.ingest` to update it."""
-    result = scan(
-        session, datetime.now(timezone.utc), market,
-        signal=signal.value if signal else None, filters=filters,
-        sort=sort.value if sort else None,
-        ascending=None if order is None else order == "asc",
-        limit=limit, include_stale=include_stale,
-    )
-    return result | {"data_type": "end_of_day", "disclaimer": DISCLAIMER}
-
-
-@app.get("/api/v1/scanner/signals")
-def scanner_signals() -> dict[str, str]:
-    """Available scanner signals and what each one means."""
-    return {name: sig.description for name, sig in SIGNALS.items()}
-
-
-@app.get("/api/v1/news/categories")
-def news_categories() -> dict[str, str]:
-    """Event categories and what each one covers."""
-    return {name: desc for name, (desc, _) in CATEGORIES.items()}
-
-
-@app.get("/api/v1/news")
-def news_feed(
-    session: Annotated[Session, Depends(get_session)],
-    category: NewsCategory | None = None,
-    label: NewsLabel | None = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 30,
-) -> dict:
-    """Latest stored company events across US symbols, newest first. Never calls the SEC."""
-    items = list_news(session, datetime.now(timezone.utc), category=category and category.value, label=label, limit=limit)
-    return {"source": "SEC EDGAR", "items": items, "disclaimer": DISCLAIMER}
-
-
-@app.get("/api/v1/stocks/{symbol}/news")
-def stock_news(
-    symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
-    session: Annotated[Session, Depends(get_session)],
-    sec: Annotated[SecEdgarProvider | None, Depends(get_sec_provider)],
-    category: NewsCategory | None = None,
-    label: NewsLabel | None = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 30,
-    refresh: bool = True,
-    market: MarketCode = "US",
-) -> dict:
-    """Company events for one symbol. Fetches new SEC filings first if the last check is over 6 hours old."""
-    symbol, now, refresh_error = symbol.upper(), datetime.now(timezone.utc), None
-    if market != "US":  # a same-named US ticker is a different company; never show its filings here
-        return {"symbol": symbol, "source": None, "items": [], "refresh_error": None, "disclaimer": DISCLAIMER,
-                "unavailable": "Company events come from SEC EDGAR, which covers US-listed companies only. "
-                               f"No filings source is connected for {MARKETS[market].name}."}
-    if refresh and needs_refresh(session, symbol, now):
-        if sec is None:
-            refresh_error = "SEC_USER_AGENT is not configured"
-        else:
-            try:
-                ingest_news(session, sec, symbol, now, max_new=40)  # small first fetch keeps the page fast
-            except ProviderError as exc:
-                refresh_error = str(exc)
-    items = list_news(session, now, symbol=symbol, category=category and category.value, label=label, limit=limit)
-    return {"symbol": symbol, "source": "SEC EDGAR", "items": items, "refresh_error": refresh_error,
-            "disclaimer": DISCLAIMER}
-
-
-@lru_cache
-def get_feeds() -> Feeds:
-    return Feeds()
-
-
-@app.get("/api/v1/headlines")
-def headlines(
-    session: Annotated[Session, Depends(get_session)],
-    feeds: Annotated[Feeds, Depends(get_feeds)],
-    market: MarketCode = "US",
-    symbol: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    refresh: bool = True,
-) -> dict:
-    """News headlines, newest first: one stock's, or the whole market's (market-wide plus every stored stock).
-    Refreshes the requested feed first when it is over 15 minutes old; `python -m app.feeds` refreshes the rest."""
-    symbol, now, refresh_error = symbol and symbol.upper(), datetime.now(timezone.utc), None
-    scope = symbol or "_market"
-    if refresh and is_stale(session, market, scope, "headlines", now, NEWS_TTL):
-        try:
-            refresh_headlines(session, feeds, market, now, symbol or "")
-        except ProviderError as exc:
-            refresh_error = str(exc)
-    return {"market": market, "symbol": symbol, "items": list_headlines(session, market, symbol, limit),
-            "refreshed_at": last_refresh(session, market, scope, "headlines"), "refresh_error": refresh_error,
-            "note": "Headlines and links from public feeds (Yahoo Finance, Google News). MarketMind does not "
-                    "check or rate them. Not investment advice."}
-
-
-@app.get("/api/v1/calendar")
-def calendar(
-    session: Annotated[Session, Depends(get_session)],
-    market: MarketCode = "US",
-    symbol: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9.\-]{1,10}$")] = None,
-    days_back: Annotated[int, Query(ge=0, le=730)] = 30,
-    days_ahead: Annotated[int, Query(ge=0, le=60)] = 21,
-) -> dict:
-    """Earnings and ex-dividend dates for stored stocks. Read-only: `python -m app.feeds` refreshes it."""
-    today = datetime.now(timezone.utc).date()
-    return {"market": market, "from": today - timedelta(days=days_back), "to": today + timedelta(days=days_ahead),
-            "events": list_events(session, market, today - timedelta(days=days_back),
-                                  today + timedelta(days=days_ahead), symbol and symbol.upper()),
-            "refreshed_at": last_refresh(session, market, "_calendar", "calendar"), "coverage": COVERAGE[market],
-            "disclaimer": DISCLAIMER}
-
-
 @app.get("/api/v1/stocks/{symbol}/forecast")
 def forecast(
     symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
@@ -530,221 +342,28 @@ def forecast_performance(
     session: Annotated[Session, Depends(get_session)],
     window: Annotated[int, Query(description="days: 7, 30, 90 or 365")] = 30,
     market: MarketCode = "US",
+    horizon: Literal["oc", "1d"] = "1d",
 ) -> dict:
     """Accuracy tracker: live forecasts scored against real outcomes, plus the latest walk-forward backtests."""
     if window not in (7, 30, 90, 365):  # Literal[int] doesn't coerce query strings, so check explicitly
         raise HTTPException(status_code=422, detail="window must be 7, 30, 90 or 365")
     now, backtest = datetime.now(timezone.utc), latest_backtests(session, market)
-    primary = primary_model(backtest)
-    return {"market": market, "window_days": window, "live": live_performance(session, now, window, market=market),
+    primary = primary_model(backtest, horizon)
+    return {"market": market, "window_days": window, "horizon": horizon,
+            "live": live_performance(session, now, window, market=market),
             "backtest": backtest, "primary": primary, "recent": recent_checks(session, primary, market),
             "disclaimer": DISCLAIMER}
 
 
-@app.get("/api/v1/briefing")
-def briefing(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """Today's briefing: the daily models' next-session leanings and ranges, the weekly agents' view and
-    upcoming earnings, in plain words, each with its track record. Built from stored data: no AI cost."""
-    from app.services.briefing import daily_briefing
-
-    return daily_briefing(session, datetime.now(timezone.utc), market)
-
-
-@app.get("/api/v1/stocks/{symbol}/note")
-def stock_note_endpoint(
-    symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
-    session: Annotated[Session, Depends(get_session)],
-    market: MarketCode = "US",
-) -> dict:
-    """One stock in plain words: what happened, how unusual it was, what the models say with their record,
-    what a normal day means in money, and upcoming earnings or dividends. Stored data only: no AI cost."""
-    from app.services.briefing import stock_note
-
-    return stock_note(session, symbol, datetime.now(timezone.utc), market)
+@app.get("/api/v1/predictions")
+def predictions(session: Annotated[Session, Depends(get_session)], horizon: Literal["oc", "1d"] = "oc",
+                market: MarketCode = "US") -> dict:
+    """Today's forecast for every stock from the best model of one type: 'oc' = buy at the open, sell at the
+    close; '1d' = from the last close to the next close. Most likely to rise first."""
+    return todays_predictions(session, datetime.now(timezone.utc), market, horizon)
 
 
-@app.get("/api/v1/stocks/{symbol}/health")
-def stock_health(symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
-                 session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """A plain health snapshot: profit, growth, cash, debt, price vs profit, dividends, steadiness.
-    From the company's last full fiscal year in SEC filings and stored prices. Facts, not a rating."""
-    from app.services.insights import health
-    return health(session, symbol, market)
-
-
-@app.get("/api/v1/market/heatmap")
-def market_heatmap(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """Latest session's moves grouped by industry (SEC codes), with a one-line meaning."""
-    from app.services.insights import heatmap
-    return heatmap(session, market)
-
-
-@app.get("/api/v1/lists")
-def lists(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """Starter lists: steady dividend payers, profitable and growing, insiders buying. Each says how it was picked."""
-    from app.services.insights import starter_lists
-    return starter_lists(session, datetime.now(timezone.utc), market)
-
-
-@app.get("/api/v1/me/email-alerts")
-def get_email_alerts(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict:
-    """Whether the daily watchlist email is on for this user, and whether the server can send email at all."""
-    from app.email_alerts import configured, pref
-    user = signed_in(request)
-    return {"enabled": pref(session, user.id).enabled, "email": user.email, "configured": configured()}
-
-
-@app.put("/api/v1/me/email-alerts")
-def set_email_alerts(request: Request, session: Annotated[Session, Depends(get_session)],
-                     enabled: Annotated[bool, Body(embed=True)]) -> dict:
-    from app.email_alerts import configured, pref
-    user = signed_in(request)
-    p = pref(session, user.id)
-    p.enabled = enabled
-    session.commit()
-    return {"enabled": p.enabled, "email": user.email, "configured": configured()}
-
-
-@app.post("/api/v1/email/unsubscribe")
-def email_unsubscribe(session: Annotated[Session, Depends(get_session)],
-                      token: Annotated[str, Body(embed=True, min_length=20, max_length=64)]) -> dict:
-    """Public: the link in every email. POST (a button press), so link scanners in mail apps can't unsubscribe."""
-    from app.email_alerts import unsubscribe
-    if not unsubscribe(session, token):
-        raise HTTPException(status_code=404, detail="This unsubscribe link is not valid.")
-    return {"ok": True}
-
-
-def signed_in(request: Request):
-    """The signed-in user; personal data (watchlist, practice) always needs one, even with AUTH_REQUIRED off."""
-    user = getattr(request.state, "user", None)
-    if user is None:
-        raise HTTPException(status_code=401, detail="Sign in to use MarketMind")
-    return user
-
-
-@app.get("/api/v1/watchlist")
-def get_watchlist(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """The user's followed stocks with their latest move and next forecast, plus alerts: earnings and ex-dividend
-    dates within a week, unusually big moves, and closes outside the forecast range."""
-    from app.services.watchlist import watchlist
-    return watchlist(session, signed_in(request).id, market, datetime.now(timezone.utc))
-
-
-@app.get("/api/v1/watchlist/alerts/count")
-def watchlist_alert_count(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict:
-    """How many watchlist alerts the user has across all markets (the menu badge). 0 when nobody is signed in,
-    so the menu never bounces a page to sign-in (that would loop when AUTH_REQUIRED is off)."""
-    from app.services.watchlist import alert_count
-    user = getattr(request.state, "user", None)
-    return {"count": alert_count(session, user.id, datetime.now(timezone.utc)) if user else 0}
-
-
-@app.post("/api/v1/watchlist", status_code=204)
-def watch(request: Request, session: Annotated[Session, Depends(get_session)],
-          symbol: Annotated[str, Body(pattern=r"^[A-Za-z0-9.\-]{1,10}$")], market: Annotated[MarketCode, Body()] = "US") -> None:
-    from app.services.watchlist import WatchError, add
-    try:
-        add(session, signed_in(request).id, market, symbol)
-    except WatchError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@app.delete("/api/v1/watchlist/{market}/{symbol}", status_code=204)
-def unwatch(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode,
-            symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")]) -> None:
-    from app.services.watchlist import remove
-    remove(session, signed_in(request).id, market, symbol)
-
-
-@app.get("/api/v1/practice")
-def get_practice(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """The user's practice portfolio (pretend money, real stored prices): cash, positions, gains, how much a normal
-    day swings each position, the index bought on the start day for comparison, and every trade with what the
-    models said when it was made."""
-    from app.services.practice import portfolio
-    return portfolio(session, signed_in(request).id, market, datetime.now(timezone.utc))
-
-
-@app.post("/api/v1/practice/trade")
-def practice_trade(request: Request, session: Annotated[Session, Depends(get_session)],
-                   symbol: Annotated[str, Body(pattern=r"^[A-Za-z0-9.\-]{1,10}$")],
-                   side: Annotated[Literal["buy", "sell"], Body()], market: Annotated[MarketCode, Body()] = "US",
-                   amount: Annotated[float | None, Body(gt=0, le=1e9)] = None,
-                   shares: Annotated[float | None, Body(gt=0, le=1e9)] = None) -> dict:
-    """Buy with an amount of pretend money, or sell shares (all of them when no number is given)."""
-    from app.services.practice import PracticeError, portfolio, trade
-    user, now = signed_in(request), datetime.now(timezone.utc)
-    try:
-        trade(session, user.id, market, symbol, side, now, amount=amount, shares=shares)
-    except PracticeError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    return portfolio(session, user.id, market, now)
-
-
-@app.post("/api/v1/practice/reset", status_code=204)
-def practice_reset(request: Request, session: Annotated[Session, Depends(get_session)],
-                   market: Annotated[MarketCode, Body(embed=True)] = "US") -> None:
-    """Start over with fresh pretend cash; past practice trades for this market are deleted."""
-    from app.services.practice import reset
-    reset(session, signed_in(request).id, market)
-
-
-class ChatTurn(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(max_length=8000)
-
-
-DAILY_QUESTIONS = 40  # per user: each question costs Anthropic tokens
-_asked: dict[tuple[int, date], int] = {}  # shortcut: in-memory, resets on restart; store in the database before going public
-
-
-@app.post("/api/v1/assistant")
-async def research_assistant(
-    request: Request,
-    question: Annotated[str, Body(min_length=3, max_length=2000)],
-    client: Annotated[anthropic.AsyncAnthropic, Depends(get_claude)],
-    history: Annotated[list[ChatTurn], Body(max_length=20)] = [],
-) -> dict:
-    """Chat with Mind, MarketMind's assistant: it answers from MarketMind's own tools (stored data only) and the
-    response lists every tool call it made. `history` holds the earlier turns of this chat. Costs Anthropic tokens."""
-    user = getattr(request.state, "user", None)
-    if user is not None:
-        key = (user.id, datetime.now(timezone.utc).date())
-        if _asked.get(key, 0) >= DAILY_QUESTIONS:
-            raise HTTPException(status_code=429, detail=f"Daily limit of {DAILY_QUESTIONS} questions reached; it resets at 00:00 UTC.")
-        _asked[key] = _asked.get(key, 0) + 1
-    from app.research.assistant import ask  # imported here: the research tools import this module
-
-    settings = get_settings()
-    if settings.gemini_api_key and not settings.anthropic_api_key:  # free-tier fallback
-        from app.research.gemini import GeminiError, ask_gemini
-        try:
-            async with httpx.AsyncClient() as http:
-                return await ask_gemini(http, settings.gemini_api_key, settings.gemini_model, question,
-                                        [t.model_dump() for t in history])
-        except GeminiError as exc:
-            if exc.status == 429:
-                raise HTTPException(status_code=503, detail="Gemini free-tier limit reached; try again later")
-            if exc.status in (400, 401, 403) and "key" in str(exc).lower():
-                raise HTTPException(status_code=503, detail="Gemini API key invalid: check GEMINI_API_KEY in backend/.env")
-            raise HTTPException(status_code=502, detail=f"Gemini API error {exc.status}: {exc}")
-        except httpx.HTTPError:
-            raise HTTPException(status_code=502, detail="Could not reach the Gemini API")
-
-    # shortcut: tools run synchronous DB queries on the event loop; fine for one local user,
-    # move them to a thread pool before serving concurrent users.
-    try:
-        return await ask(client, question, [t.model_dump() for t in history])
-    except TypeError as exc:  # the SDK raises TypeError when it finds no credentials at all
-        if "authentication" not in str(exc):
-            raise
-        raise HTTPException(status_code=503, detail="Anthropic API key not configured: set ANTHROPIC_API_KEY in backend/.env")
-    except anthropic.AuthenticationError:
-        raise HTTPException(status_code=503, detail="Anthropic API key missing or invalid: set ANTHROPIC_API_KEY in backend/.env")
-    except anthropic.RateLimitError:
-        raise HTTPException(status_code=503, detail="Anthropic rate limit reached; try again shortly")
-    except anthropic.APIStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"Anthropic API error {exc.status_code}")
-    except anthropic.APIConnectionError:
-        raise HTTPException(status_code=502, detail="Could not reach the Anthropic API")
+@app.get("/api/v1/factors")
+def factors(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """The common factors that move share prices: which ones the model uses, and whether each helped in testing."""
+    return factor_board(latest_factor_study(session, market))

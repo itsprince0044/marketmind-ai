@@ -30,13 +30,13 @@ def test_register_login_use_logout(client):
     assert client.post("/api/v1/auth/register", json={"email": "ANA@example.com", "password": PASSWORD,
                                                       "name": "Ana"}).status_code == 409
 
-    assert client.get("/api/v1/scanner").status_code == 401  # data needs a session
-    assert client.get("/api/v1/market/summary").status_code == 200  # landing page data is public
+    assert client.get("/api/v1/predictions").status_code == 401  # data needs a session
+    assert client.get("/api/v1/market/status").status_code == 200  # landing page data is public
 
     token = sign_in(client).json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/api/v1/auth/me", headers=headers).json()["name"] == "Ana"
-    assert client.get("/api/v1/scanner", headers=headers).status_code == 200
+    assert client.get("/api/v1/predictions", headers=headers).status_code == 200
     assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401  # token is dead
 

@@ -42,11 +42,3 @@ def test_judge_weights_only_past_weeks_and_benches_bad_agents():
     assert first["score"].max() - first["score"].min() < 1e-9
     last = w[w["date"] == dates[-1]].set_index("symbol")["score"]
     assert last.idxmax() == "S19" and last.idxmin() == "S0"
-
-
-def test_outlook_endpoint_before_the_first_build(db):
-    from fastapi.testclient import TestClient
-    from app.main import app
-
-    body = TestClient(app).get("/api/v1/outlook").json()
-    assert body["available"] is False and "outlook" in body["reason"]

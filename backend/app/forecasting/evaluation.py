@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from app.forecasting.dataset import FEATURE_COLUMNS
+from app.forecasting.dataset import HORIZONS
 from app.forecasting.models import Forecaster
 
 Z90 = 1.645  # two-sided 90% interval
@@ -15,27 +15,38 @@ def price_range(close: pd.Series | float, volatility_20d: pd.Series | float):
     return np.asarray(close) * np.exp(-half), np.asarray(close) * np.exp(half)
 
 
-def walk_forward(data: pd.DataFrame, name: str, min_train_sessions: int = 504, step: int = 21) -> pd.DataFrame:
+def move_range(volatility: pd.Series | float):
+    """The same 90% interval as a % move: (low %, high %)."""
+    low, high = price_range(1.0, volatility)
+    return (low - 1) * 100, (high - 1) * 100
+
+
+def walk_forward(data: pd.DataFrame, name: str, min_train_sessions: int = 504, step: int = 21, horizon: str = "1d",
+                 features: list[str] | None = None, max_train_rows: int | None = None) -> pd.DataFrame:
     """Expanding-window walk-forward: train on dates before the block, predict the next `step` sessions, repeat.
 
     Leakage check: training rows end at the session BEFORE the first test date. The last training row's
     label (its next-session return) is known at the close of that first test date, which is when the
     first test forecast is made. For horizons longer than one session an embargo gap would be needed.
+    Output columns target_up / target_return are the chosen horizon's.
     """
-    data = data.dropna(subset=["target_up"]).sort_values(["date", "symbol"])
+    up, ret, vol = HORIZONS[horizon]
+    data = data.dropna(subset=[up]).sort_values(["date", "symbol"])
+    data = data.assign(target_up=data[up], target_return=data[ret])
     dates = np.sort(data["date"].unique())
     out = []
     for i in range(min_train_sessions, len(dates), step):
         train = data[data["date"] < dates[i]]
+        if max_train_rows and len(train) > max_train_rows:  # same seed each block: repeatable
+            train = train.sample(max_train_rows, random_state=i)
         test = data[data["date"].isin(dates[i:i + step])]
-        model = Forecaster(name).fit(train, train["target_up"])
+        model = Forecaster(name, features).fit(train, train["target_up"])
         out.append(test.assign(p_up=model.predict(test), train_end=train["date"].max(), train_rows=len(train)))
     if not out:
         return pd.DataFrame()
     preds = pd.concat(out, ignore_index=True)
-    low, high = price_range(preds["close"], preds["volatility_20d"])
-    actual = preds["close"] * (1 + preds["target_return"] / 100)
-    return preds.assign(in_range=(actual >= low) & (actual <= high))
+    low, high = move_range(preds[vol])
+    return preds.assign(in_range=(preds["target_return"] >= low) & (preds["target_return"] <= high))
 
 
 def _core(p: np.ndarray, y: np.ndarray, ret: np.ndarray, in_range: np.ndarray) -> dict:

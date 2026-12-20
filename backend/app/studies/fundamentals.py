@@ -166,11 +166,15 @@ def ttm(q: pd.DataFrame) -> pd.DataFrame:
 def sue(q: pd.DataFrame, history: int = 8) -> pd.DataFrame:
     """Standardised unexpected earnings: change vs the same quarter last year, in units of its own past volatility."""
     q = q.reset_index(drop=True)
-    diffs = []
-    for i in range(len(q)):
-        prev = q[(q["end"].map(lambda e: 350 <= _days(e, q["end"][i]) <= 380))]
-        diffs.append(q["val"][i] - prev["val"].iloc[0] if len(prev) else np.nan)
-    d = pd.Series(diffs)
+    if q.empty:
+        return pd.DataFrame(columns=["end", "val", "filed"])
+    end = pd.to_datetime(q["end"])
+    # earliest quarter ending 350-380 days before this one (same as scanning every pair, but sorted)
+    prev = pd.DataFrame({"pend": end, "pval": q["val"]}).sort_values("pend")
+    cur = pd.DataFrame({"i": q.index, "want": end - pd.Timedelta(days=380)}).sort_values("want")
+    m = pd.merge_asof(cur, prev, left_on="want", right_on="pend", direction="forward").set_index("i").sort_index()
+    ok = m["pend"] <= end - pd.Timedelta(days=350)
+    d = (q["val"] - m["pval"]).where(ok).astype(float)
     scale = d.shift(1).rolling(history, min_periods=4).std()
     return pd.DataFrame({"end": q["end"], "val": d / scale.replace(0, np.nan), "filed": q["filed"]}).dropna()
 
@@ -178,12 +182,16 @@ def sue(q: pd.DataFrame, history: int = 8) -> pd.DataFrame:
 def yoy(series: pd.DataFrame) -> pd.DataFrame:
     """Growth vs the value about a year earlier (series: end, val, filed)."""
     s = series.reset_index(drop=True)
-    out = []
-    for i in range(len(s)):
-        prev = s[s["end"].map(lambda e: 330 <= _days(e, s["end"][i]) <= 400)]
-        if len(prev) and prev["val"].iloc[-1] > 0:
-            out.append((s["end"][i], s["val"][i] / prev["val"].iloc[-1] - 1, s["filed"][i]))
-    return pd.DataFrame(out, columns=["end", "val", "filed"])
+    if s.empty:
+        return pd.DataFrame(columns=["end", "val", "filed"])
+    end = pd.to_datetime(s["end"])
+    # latest earlier value whose end is 330-400 days before this one (same as scanning every pair, but sorted)
+    prev = pd.DataFrame({"pend": end, "pval": s["val"]}).sort_values("pend")
+    cur = pd.DataFrame({"i": s.index, "want": end - pd.Timedelta(days=330)}).sort_values("want")
+    m = pd.merge_asof(cur, prev, left_on="want", right_on="pend").set_index("i").sort_index()
+    ok = (m["pend"] >= end - pd.Timedelta(days=400)) & (m["pval"] > 0)
+    out = pd.DataFrame({"end": s["end"], "val": s["val"] / m["pval"] - 1, "filed": s["filed"]})[ok.to_numpy()]
+    return out.reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- daily features
@@ -215,7 +223,7 @@ def daily_features(prices: pd.DataFrame, facts: dict, splits: list[dict]) -> pd.
     mcap = _asof(d, sh, "shares") * d["close"]
     # companies with several share classes stopped reporting one total count years ago: an old count gives a false value
     counted = _asof(d, sh.assign(val=pd.to_datetime(sh["end"])), "counted")
-    mcap = mcap.where((d["date"] - counted).dt.days <= 200)
+    mcap = mcap.where((d["date"] - pd.to_datetime(counted)).dt.days <= 200)  # all-NaN when no share counts
     ni, rev, cfo, gp = (_asof(d, t[k], k) for k in ("ni", "rev", "cfo", "gp"))
     assets, equity = _asof(d, inst["assets"], "assets"), _asof(d, inst["equity"], "equity")
     last_q = flows["ni"].assign(val=pd.to_datetime(flows["ni"]["filed"]))
@@ -228,7 +236,11 @@ def daily_features(prices: pd.DataFrame, facts: dict, splits: list[dict]) -> pd.
     f["asset_growth"] = _asof(d, yoy(inst["assets"]), "ag")
     f["rev_growth"] = _asof(d, yoy(t["rev"]), "rg")
     f["sue"] = _asof(d, sue(flows["ni"]), "sue")
-    f["days_since_report"] = (d["date"] - _asof(d, last_q, "lastq")).dt.days
+    f["days_since_report"] = (d["date"] - pd.to_datetime(_asof(d, last_q, "lastq"))).dt.days
+    # extras for the forecasting model (not in FEATURES, so the ranking studies are unchanged)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f["equity_ratio"] = equity / assets.where(assets > 0)
+    f["share_change"] = _asof(d, yoy(sh), "sc") if not sh.empty else np.nan  # negative = buybacks
     return f.replace([np.inf, -np.inf], np.nan)
 
 

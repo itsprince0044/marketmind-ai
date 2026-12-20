@@ -8,7 +8,6 @@ from app.forecasting.dataset import load_dataset
 from app.main import app, get_provider
 from app.markets import MARKETS
 from app.services.ingestion import ingest_symbol
-from app.services.scanner import scan
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session, validate_daily_bars
 from conftest import FakeProvider, make_rows
 from test_api import mock_provider
@@ -83,23 +82,12 @@ def test_india_past_calendar_end_is_flagged_not_guessed():
     assert report.rejected[0].date == "2027-01-04" and "can't verify" in report.rejected[0].issue
 
 
-def test_scanner_reports_calendar_gap(db):
-    sessions = [s.date() for s in get_calendar("XBOM").sessions_in_range("2025-06-01", "2026-12-31")]
-    ingest_symbol(db, FakeProvider({"TCS": rows(len(sessions), sessions)}), "TCS", "IN",
-                  now=datetime(2026, 12, 31, 12, tzinfo=timezone.utc))
-    out = scan(db, INDIA_AFTER_CALENDAR, "IN")
-    assert out["results"] == [] and out["stale_symbols"] == ["TCS"] and "XBOM" in out["calendar_warning"]
-    assert scan(db, INDIA_AFTER_CALENDAR, "IN", include_stale=True)["results"][0]["symbol"] == "TCS"
-
-
 def test_market_endpoints(client):
     body = client.get("/api/v1/markets").json()
     assert [m["code"] for m in body["supported"]] == ["US", "UK", "IN"] and set(body["unsupported"]) == {"PH", "VN", "NP"}
     uk = client.get("/api/v1/market/status", params={"market": "UK"}).json()
     assert uk["exchange_timezone"] == "Europe/London" and uk["index_proxy"] == "ISF" and "is_open" in uk
     assert client.get("/api/v1/market/status", params={"market": "VN"}).status_code == 422
-    news = client.get("/api/v1/stocks/BP/news", params={"market": "UK"}).json()
-    assert news["items"] == [] and "US-listed companies only" in news["unavailable"]
 
 
 def test_forecast_features_use_the_markets_own_index(db):

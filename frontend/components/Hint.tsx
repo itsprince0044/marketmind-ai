@@ -2,36 +2,23 @@
 // Pure CSS (no client JavaScript). Titles are matched by their text before " · " (dates and counts vary).
 
 const HINTS: Record<string, string> = {
-  // dashboard
-  "Market summary": "The latest closing day in one look: how the main index did and what moved. Facts only, no forecast.",
-  "Summary": "The latest closing day in one look: how the main index did and what moved. Facts only, no forecast.",
-  "Stocks up vs down": "How many stocks rose or fell, and how much money traded in each. Tells you if a move was broad or just a few big names.",
-  "Biggest moves": "The stocks that rose or fell the most on the last close. Big moves usually follow news; click one to see why.",
-  "Getting attention": "Stocks that traded far more shares than usual. Unusual trading often means news or a big decision by investors.",
-  "Watch next session": "Stocks that set off chart signals on the last close: near a 52-week high or low, RSI overbought or oversold, average crossovers. Worth a look; on their own these predict little.",
-  "Other markets": "How the UK and India markets did on their last close, for comparison.",
-  "Market map": "Every stock grouped by industry and coloured by its average move: green rose, red fell, deeper means bigger.",
-  "This week's outlook": "11 different prediction agents scored every S&P 500 stock; a judge combines them. Leanings for the week with their track record, not certainties.",
-  "Leans up": "The judge's 10 stocks most likely to beat the S&P 500 this week. The x/11 shows how many agents agree.",
-  "Leans down": "The judge's 10 stocks most likely to trail the S&P 500 this week.",
-  "Watch": "Companies reporting earnings this week. Report days can move a stock a lot either way, so no prediction is made.",
-  "Latest headlines": "The newest stories about the market and tracked stocks, with pictures and the stock each one is about.",
-  "Coming up": "Earnings reports and ex-dividend dates in the next two weeks for stocks tracked here.",
+  // predictions
+  "Most likely to rise": "The stocks the model gives the highest chance of ending higher. A higher chance is a lean, not a promise.",
+  "Most likely to fall": "The stocks the model gives the lowest chance of ending higher, so it leans towards a fall.",
+  "How a prediction is made": "The four steps behind every number on this page, every night after the US close.",
   // stock page
-  "Today in plain words": "This stock's last day explained simply: what happened, possible reasons, history, what the models say and what it means in money.",
-  "Company health": "Seven simple checks from the company's own yearly report: profit, growth, cash, debt, price, dividends, steadiness.",
-  "Key statistics": "The basic numbers for the last trading day. Open \"What do these numbers mean?\" below for each one.",
-  "What the numbers say": "Plain readings of the statistics: what already happened, not what comes next.",
-  "Prediction agents": "How each of the 11 weekly agents rates this stock, and how good each agent has been.",
-  "Next-session outlook": "The daily model's chance of a higher close next session and the range the price will likely stay in, with its record.",
-  "Headlines": "Recent news stories about this company.",
-  "Earnings & dividends": "This company's past and upcoming earnings reports and dividend dates.",
-  "Company filings (SEC)": "Official documents the company filed with the US regulator: results, insider trades, leadership changes.",
-  "Indicators": "Technical measures traders use (moving averages, RSI). They describe the recent trend; on their own they predict little.",
-  "Recent sessions": "The last few trading days, day by day.",
-  "Data quality": "Checks that the stored prices are complete and current, so you know how far to trust them.",
-  // forecasts page
-  "How good are our forecasts?": "Each evening the app says how likely every stock is to close higher the next day. This page checks those guesses against what really happened.",
+  "Why: every factor the model weighed": "Every number the model looked at for this stock today, grouped by the factor it stands for, and which way it pushed the chance.",
+  "What each model says": "Three models make a prediction for every stock. The main one is whichever did best in testing.",
+  "Price over the last year": "Daily prices for context: candles, moving averages and trading volume.",
+  "Dates to be careful around": "Earnings reports and dividend dates coming up. Prices can jump much more than usual on these days.",
+  // factors page
+  "How we test a factor": "Run the model on past years with and without a factor. If leaving it out makes predictions worse by more than luck, it helped.",
+  "In the model": "Factors the model uses every night, with exactly what it measures for each.",
+  "Collected, not testable yet": "Data we gather, but with too few past years to test fairly. They will be tested once enough history builds up.",
+  "Can be added": "Free data exists for these. Each one will only stay if it passes the same test.",
+  "Can't measure honestly": "No free source we could test. We'd rather leave these out than guess.",
+  // track record
+  "How good are our forecasts?": "Each evening the app says how likely every stock is to end higher. This page checks those predictions against what really happened.",
   "Our forecast was right": "Out of every 100 past forecasts, how many called the direction correctly (a chance above 50% counts as saying \"up\"). Tested on years of prices the model had not seen.",
   "A simple guess was right": "The bar to beat: always guessing the direction that happened more often. A forecast is only useful if it does clearly better than this.",
   "The price range held": "Besides up or down, each forecast gives a range the price should end up in 90 times out of 100. This shows how often it really did.",
@@ -40,14 +27,6 @@ const HINTS: Record<string, string> = {
   "Recent forecasts, checked": "The latest forecasts next to what happened: what we said, how the price really moved, and whether we were right.",
   "Live forecasts": "Every model's real, day-by-day record, with expert scores. Brier: lower is better; 0.25 is the same as always saying 50%.",
   "Walk-forward backtest (out-of-sample)": "A test on years of past prices: the model only ever saw data from before each day it forecast, as in real life.",
-  // other pages
-  "Alerts": "Things that need your attention for stocks you watch: earnings, dividends, big moves, closes outside the expected range.",
-  "Your positions": "Stocks you hold with pretend money, what they're worth now, and how much a normal day moves them.",
-  "Buy": "Buy with pretend money at the latest closing price. Nothing real is bought.",
-  "Your trades, and what the models said then": "Every practice trade, with the models' view at that moment, so you can compare plans with what happened.",
-  "Steady dividend payers": "Companies that pay regular dividends and whose price doesn't swing much.",
-  "Profitable and growing": "Companies that made good profits and grew sales last year, with cash backing the profit.",
-  "Insiders buying": "Company directors or officers buying shares with their own money, which is rarer than selling.",
 };
 
 export function hintFor(title: string): string | undefined {

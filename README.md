@@ -1,7 +1,17 @@
 # MarketMind AI
 
-AI-assisted stock market intelligence platform. **Current status: Phase 7, the last roadmap phase (multi-market: US, UK, India).**
-Architecture, data provider choice, database plan, milestones and risks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**A stock prediction app for US stocks.** Every night after the US close it predicts, for each S&P 500 stock,
+the chance the price ends higher: from the next open to that day's close ("buy at the open, sell at the close"),
+and from today's close to the next close. Each prediction shows every factor behind it and the models' real
+track record. Pages: Predictions, a page per stock, Factors (25 common price drivers: which are used and whether
+they helped in testing), Track record, and Words (a glossary). Not investment advice.
+
+How the model works: `backend/app/forecasting/` (features in `dataset.py`, the factor list in `factors.py`).
+Run `python -m app.forecast backtest` and `python -m app.forecast factors` to re-test it.
+
+> December 2026: the app was cut down to predictions only. The scanner, news, calendar, watchlist, practice
+> account, assistant and email alerts were removed; they are in git history before this change. The sections
+> below describe the platform's earlier phases and are partly out of date.
 
 ## What works
 

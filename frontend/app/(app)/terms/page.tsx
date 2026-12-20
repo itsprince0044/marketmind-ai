@@ -1,0 +1,77 @@
+import { Panel } from "@/components/ui";
+
+export const metadata = { title: "Stock market words, explained" };
+
+const SECTIONS: [string, [string, string][]][] = [
+  ["The basics", [
+    ["Stock / share", "A small piece of ownership in a company. If the company does well, people pay more for that piece."],
+    ["Ticker", "The short code for a stock, like AAPL for Apple."],
+    ["S&P 500", "The 500 largest US companies. Its overall move is how people say \"the market went up today\". SPY is a fund that follows it."],
+    ["Stock exchange", "Where shares are bought and sold: in the US, mainly NYSE and Nasdaq."],
+    ["Trading day / session", "One day the exchange is open. US stocks trade 9:30 AM to 4:00 PM New York time, Monday to Friday, except holidays."],
+    ["Open / close", "The first trade price of the day, and the last."],
+    ["Bull / bear market", "A long stretch of rising prices (bull) or falling prices (bear)."],
+  ]],
+  ["Our predictions", [
+    ["Open → close", "Buy when the market opens, sell before it closes, the same day. The prediction is whether the closing price will be above the opening price."],
+    ["Close → next close", "From today's closing price to the next trading day's closing price, holding overnight."],
+    ["Chance it rises", "How often, in the model's experience, days like this ended higher. 55% means \"slightly more often up than down\", not \"it will go up\"."],
+    ["Pretend $1,000 range", "Where $1,000 would likely end up on 9 days in 10, based on how much the stock usually moves. On the 10th day it can be far outside."],
+    ["Simple guess", "Always predicting the more common direction (usually \"up\"). Any real model must beat it, or it is not useful."],
+    ["Backtest", "Running the model over past years, each day using only what was known then, to see how often it would have been right."],
+    ["Track record", "Real predictions, made before the day started, checked against what happened."],
+    ["Factor", "A reason prices move, like company profits or market mood. The model turns each into numbers it can weigh."],
+  ]],
+  ["Price signals", [
+    ["Moving average (20, 50, 200-day)", "The average closing price over the last 20, 50 or 200 trading days. Price above it is often read as an uptrend."],
+    ["Momentum / RSI", "A 0-100 score of how fast the price rose or fell lately. Above 70 is called overbought, below 30 oversold."],
+    ["MACD", "Compares a short and a long average to show whether the short-term trend is turning up or down."],
+    ["Volume", "How many shares changed hands. Much more than normal usually means news."],
+    ["Volatility", "How much the price usually swings. 20% a year is calm for a stock; 50% is bumpy."],
+    ["52-week high / low", "The highest and lowest closing price in the past year."],
+    ["Gap", "When a stock opens well above or below the previous close, usually after overnight news."],
+  ]],
+  ["Company numbers (from SEC filings)", [
+    ["SEC filings", "Reports US companies must send the regulator: 10-Q every quarter, 10-K every year, 8-K for big events."],
+    ["Revenue / sales", "All the money a company took in from customers."],
+    ["Profit (net income)", "What is left after all costs and taxes."],
+    ["Profit margin", "Profit as a share of sales. 20% means 20 cents of profit for every dollar of sales."],
+    ["Earnings surprise", "How much the latest quarterly profit beat or missed the same quarter a year before, compared with how much it usually varies."],
+    ["P/E ratio", "Share price divided by profit per share: how many years of today's profit you pay for."],
+    ["Debt / equity", "Money the company owes vs the part owned outright. More owned outright usually means safer."],
+    ["Dividend", "Cash a company pays its shareholders, usually every quarter."],
+    ["Share buyback", "The company buying its own shares back. Fewer shares means each remaining one owns more."],
+    ["Earnings day", "The day a company reports its results. Prices often jump a lot more than usual."],
+  ]],
+  ["Risk words", [
+    ["Not investment advice", "We show what a model thinks and how often it was right. We don't know your money situation, so we never tell you what to buy."],
+    ["Day trading", "Buying and selling within the same day. Most people who day trade lose money, especially after fees."],
+    ["Fees and spread", "Brokers charge fees, and you buy a little above and sell a little below the quoted price. Small daily moves can be eaten up by these costs."],
+    ["Diversification", "Spreading money across many stocks so one bad day hurts less."],
+  ]],
+];
+
+export default function TermsPage() {
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Stock market words, explained</h1>
+        <p className="text-sm text-muted">Every term used in MarketMind, in plain words.</p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+        {SECTIONS.map(([title, items]) => (
+          <Panel key={title} title={title}>
+            <dl className="divide-y divide-line/60">
+              {items.map(([term, text]) => (
+                <div key={term} className="px-3 py-2.5">
+                  <dt className="font-medium">{term}</dt>
+                  <dd className="text-sm text-muted">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </Panel>
+        ))}
+      </div>
+    </div>
+  );
+}

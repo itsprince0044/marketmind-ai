@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { MindSays } from "@/components/Mind";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Horizon, type MarketStatus, type PredictionRow, type Predictions } from "@/lib/api";
 import { exchangeTime, sessionDate } from "@/lib/format";
@@ -42,7 +43,7 @@ async function Home({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         </nav>
       </div>
 
-      <Honesty p={p} />
+      <Honesty p={p} h={h} />
 
       {p.items.length === 0 ? (
         <Notice kind="info">
@@ -83,24 +84,28 @@ async function Home({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   );
 }
 
-function Honesty({ p }: { p: Predictions }) {
+function Honesty({ p, h }: { p: Predictions; h: Horizon }) {
   const b = p.backtest?.overall;
   const live = p.live_90d?.overall;
   const reliable = p.backtest?.verdict.reliable;
+  const top = p.items[0];
   return (
-    <section className={`rounded-md border p-4 ${reliable ? "border-up/40 bg-up/5" : "border-accent/40 bg-accent/5"}`}>
-      <p className="font-medium">
-        {!b ? "This model hasn't been tested yet, so treat every chance below as unproven."
-          : reliable ? `In testing, this model beat a simple guess: right ${share(b.accuracy)} of the time vs ${share(b.naive_accuracy)}.`
-          : `Honest warning: in testing, this model was right ${share(b.accuracy)} of the time. Always guessing "${b.up_rate >= 0.5 ? "up" : "down"}" was right ${share(b.naive_accuracy)}.`}
+    <MindSays>
+      <p>
+        Hi, I&apos;m Mind. Every night I look at {p.items.length || 500} big US companies and guess the chance each one ends{" "}
+        {h === "oc" ? "the day above the price it opens at" : "tomorrow above today's closing price"}.
+        {top && <> Right now I lean most towards <b>{top.name || top.symbol}</b> going up, with a {share(top.p_up)} chance.</>}
       </p>
-      <p className="mt-1 text-sm text-muted">
-        {p.backtest && <>Tested on {p.backtest.symbols} stocks, {sessionDate(p.backtest.first_test_date)} to {sessionDate(p.backtest.last_test_date)}, on days the model never saw. </>}
-        {live ? <>Last 90 days for real: right {share(live.accuracy)} of {live.n.toLocaleString()} predictions. </> : null}
-        {!reliable && "So a 55% here is only a slight lean, not a sure thing. Never put in money you can't afford to lose."}
-        {" "}Model: {modelName(p.model)}.
+      <p>
+        {!b ? "My guesses haven't been tested yet, so treat every number here as unproven."
+          : reliable ? <>When I was tested on past years, I was right <b>{share(b.accuracy)}</b> of the time. Always guessing &ldquo;up&rdquo; was right {share(b.naive_accuracy)}, so I do a little better.</>
+          : <>To be honest: when I was tested on {p.backtest?.symbols} stocks over past years, I was right <b>{share(b.accuracy)}</b> of the time. Just always guessing &ldquo;{b.up_rate >= 0.5 ? "up" : "down"}&rdquo; was right {share(b.naive_accuracy)}. Nobody can really predict one day ahead, so a 55% from me is only a slight lean, never a tip.</>}
+        {live && <> In the last 90 days I was right {share(live.accuracy)} of {live.n.toLocaleString()} times.</>}
       </p>
-    </section>
+      <p className="text-sm text-muted">
+        Click any company to see every reason behind my guess. Never put in money you can&apos;t afford to lose.
+      </p>
+    </MindSays>
   );
 }
 
@@ -121,7 +126,12 @@ function Rows({ rows, h }: { rows: PredictionRow[]; h: Horizon }) {
             const lean = r.p_up >= 0.5;
             return (
               <tr key={r.symbol} className="border-b border-line/60 last:border-0">
-                <td className="px-3 py-2"><Link href={`/stock/${r.symbol}?h=${h}`} className="font-semibold hover:text-accent">{r.symbol}</Link></td>
+                <td className="px-3 py-2">
+                  <Link href={`/stock/${r.symbol}?h=${h}`} className="group block">
+                    <span className="font-semibold group-hover:text-accent">{r.symbol}</span>
+                    {r.name && <span className="block max-w-[12rem] truncate text-xs text-muted">{r.name}</span>}
+                  </Link>
+                </td>
                 <td className={`num px-3 py-2 text-right ${Math.abs(r.p_up - 0.5) < 0.02 ? "text-muted" : lean ? "text-up" : "text-down"}`}>{share(r.p_up)}</td>
                 <td className="num px-3 py-2 text-right whitespace-nowrap text-muted">{onThousand(r.move_low_pct)} to {onThousand(r.move_high_pct)}</td>
                 <td className="hidden px-3 py-2 text-xs text-muted sm:table-cell">

@@ -236,6 +236,7 @@ export type Forecast = {
 };
 export type StockForecast = {
   symbol: string;
+  name: string;
   market: string;
   exchange_timezone: string;
   primary_model: string;
@@ -250,7 +251,7 @@ export type StockForecast = {
 };
 export type RecentCheck = { symbol: string; target_session: string; p_up: number; said: "up" | "down"; actual_return_pct: number; went_up: boolean; right: boolean; in_range: boolean };
 export type Horizon = "oc" | "1d";
-export type PredictionRow = { symbol: string; p_up: number; last_close: number; move_low_pct: number; move_high_pct: number;
+export type PredictionRow = { symbol: string; name: string; p_up: number; last_close: number; move_low_pct: number; move_high_pct: number;
   as_of_session: string; up_reasons: string[]; down_reasons: string[] };
 export type Predictions = {
   market: string; horizon: Horizon; model: string; target_session: string | null; made_at: string | null;

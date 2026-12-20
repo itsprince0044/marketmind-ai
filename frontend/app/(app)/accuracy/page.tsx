@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Titled } from "@/components/Hint";
+import { MindSays } from "@/components/Mind";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Evaluation, type Horizon, type Performance } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
@@ -17,10 +18,16 @@ export default function AccuracyPage({ searchParams }: PageProps<"/accuracy">) {
     <div className="space-y-4">
       <div>
         <Titled title="How good are our forecasts?" as="h2" className="text-xl font-semibold" />
-        <p className="text-muted">
-          Every evening the app predicts whether each stock will end higher: from the next open to its close, and from today&apos;s close to the next close. Here we keep score, honestly.
-        </p>
       </div>
+      <MindSays>
+        <p>
+          This is my report card. Every guess I make is saved before the day starts, so I can&apos;t change it later. After the day ends,
+          I check whether I was right.
+        </p>
+        <p className="text-sm text-muted">
+          The number to watch is whether I beat a &ldquo;simple guess&rdquo;: always saying the price goes up. If I don&apos;t, my guesses are no better than that.
+        </p>
+      </MindSays>
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
         <Tracker searchParams={searchParams} />
       </Suspense>

@@ -1,3 +1,4 @@
+import { MindSays } from "@/components/Mind";
 import { Panel } from "@/components/ui";
 
 export const metadata = { title: "Stock market words, explained" };
@@ -56,8 +57,10 @@ export default function TermsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Stock market words, explained</h1>
-        <p className="text-sm text-muted">Every term used in MarketMind, in plain words.</p>
       </div>
+      <MindSays>
+        <p>New to the stock market? Start here. These are all the words I use, each explained in a sentence or two, with no jargon.</p>
+      </MindSays>
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         {SECTIONS.map(([title, items]) => (
           <Panel key={title} title={title}>

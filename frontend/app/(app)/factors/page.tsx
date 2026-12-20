@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { MindSays } from "@/components/Mind";
 import { Notice, Panel } from "@/components/ui";
 import { api, type FactorBoard, type FactorStatus, type FactorTest, type Horizon } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
@@ -20,11 +21,16 @@ export default function FactorsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">What moves a stock, and what our model uses</h1>
-        <p className="max-w-3xl text-sm text-muted">
-          These are 25 common reasons a share price goes up or down. For each one: whether the model uses it, what exactly it measures,
-          and whether it made predictions better when we tested it on past years. Adding a factor only counts if the test says it helped.
-        </p>
       </div>
+      <MindSays>
+        <p>
+          People say share prices move because of things like company profits, interest rates or the news. Here are 25 of those reasons,
+          and for each one I tell you straight: do I use it, what number do I look at, and did it actually make my guesses better?
+        </p>
+        <p className="text-sm text-muted">
+          I only call a reason useful if my guesses on past years got worse when I left it out, by more than luck would explain.
+        </p>
+      </MindSays>
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
         <Board />
       </Suspense>
@@ -54,7 +60,8 @@ async function Board() {
       <Panel title="How we test a factor">
         <div className="space-y-1.5 p-3 text-sm">
           <p>We run the model over past years twice: once with every factor, once with one factor taken out. Every prediction is made only from data that was known on that day.</p>
-          <p>If taking it out makes the predictions worse by more than luck would explain, the factor <span className="text-up">helped</span>. If they get better, it <span className="text-down">hurt</span>. Otherwise: <span className="text-muted">no clear effect</span>.</p>
+          <p>If taking it out makes the predictions worse by more than luck would explain, the factor <span className="text-up">helped</span>. If they get better, it <span className="text-down">hurt</span>. Otherwise: <span className="text-muted">no clear effect</span>.
+            {" "}We score how sure each guess was, not only whether it was right: a model that says 70% and is wrong loses more than one that says 52%.</p>
           {study ? (
             <p className="text-muted">
               Last test: {sessionDate(study.first_date)} to {sessionDate(study.last_date)}, {study.symbols} stocks, model {modelName(study.model)}.
@@ -63,6 +70,7 @@ async function Board() {
           ) : (
             <Notice kind="info">The factor test hasn&apos;t been run yet. Results appear here once it has.</Notice>
           )}
+          {study && <Finding factors={factors} />}
         </div>
       </Panel>
 
@@ -97,13 +105,32 @@ async function Board() {
   );
 }
 
+/** The test's headline in plain words: which reasons helped, which made things worse. */
+function Finding({ factors }: { factors: FactorBoard["factors"] }) {
+  const by = (r: FactorTest["result"]) => factors.filter((f) => Object.values(f.tested).some((t) => t?.result === r)).map((f) => f.name);
+  const helped = by("helped"), hurt = by("hurt");
+  return (
+    <p className="rounded border border-accent/40 bg-accent/5 px-3 py-2">
+      <b>What the test found: </b>
+      {helped.length ? <>{helped.join(", ")} made the guesses better. </> : <>none of the reasons clearly made the guesses better. </>}
+      {hurt.length > 0 && <>{hurt.join(" and ")} made them slightly worse. </>}
+      Price moves from one day to the next are mostly random, and this test shows it.
+    </p>
+  );
+}
+
+const WORDS: Record<FactorTest["result"], string> = {
+  helped: "helped: guesses got better with it",
+  hurt: "made guesses worse: the model was more wrongly sure of itself with it",
+  "no clear effect": "no clear effect: guesses were about the same without it",
+};
+
 function Result({ h, t }: { h: Horizon; t: FactorTest }) {
   const tone = t.result === "helped" ? "text-up" : t.result === "hurt" ? "text-down" : "text-muted";
   return (
     <p>
       <span className="text-muted">{HORIZON[h].short}: </span>
-      <span className={tone}>{t.result}</span>
-      <span className="text-muted"> ({t.accuracy_gain_pts >= 0 ? "+" : ""}{t.accuracy_gain_pts.toFixed(2)} pts right)</span>
+      <span className={tone}>{WORDS[t.result]}</span>
     </p>
   );
 }

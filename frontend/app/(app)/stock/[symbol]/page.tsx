@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { MindSays, moodOfChance } from "@/components/Mind";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Daily, type FactorBoard, type Forecast, type Horizon, type StockForecast } from "@/lib/api";
@@ -40,7 +41,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{meta.symbol} prediction</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{f?.name || meta.symbol} <span className="text-muted">({meta.symbol})</span></h1>
           {l && (
             <p className="text-sm text-muted">
               Last close <span className="num text-ink">{num(l.close)}</span>{" "}
@@ -62,6 +63,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         <Notice kind="info">No {HORIZON[h].long.toLowerCase()} prediction stored for {meta.symbol} yet. Predictions are made every night after the US close.</Notice>
       ) : (
         <>
+          <Explain f={main} data={f} h={h} />
           <Verdict f={main} data={f} h={h} />
           <Why f={main} board={board.ok ? board.data : null} labels={f.feature_labels} />
           <AllModels forecasts={mine} data={f} />
@@ -90,13 +92,58 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
   );
 }
 
+const rangeOf = (f: Forecast) => f.range_90.unit === "pct_from_open"
+  ? [f.range_90.low, f.range_90.high]
+  : [(f.range_90.low / f.last_close - 1) * 100, (f.range_90.high / f.last_close - 1) * 100];
+
+const leanWord = (p: number) => {
+  const s = Math.abs(p - 0.5);
+  return s < 0.02 ? "a coin flip" : s < 0.05 ? "a slight lean" : s < 0.1 ? "a lean" : "a strong lean, for this model";
+};
+
+/** Mind's plain-words summary of one prediction, written from the numbers below it. */
+function Explain({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon }) {
+  const who = data.name || data.symbol;
+  const up = f.p_up >= 0.5;
+  const [lo, hi] = rangeOf(f);
+  const c = Object.entries(f.contributions ?? {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const label = (k: string) => (data.feature_labels[k] ?? k).replace(/ \((%|rank|× normal|×|yearly %|% of price|RSI)\)$/, "").replace(", 0 to 100", "").toLowerCase();
+  const pro = c.find(([, v]) => (up ? v > 0 : v < 0));
+  const con = c.find(([, v]) => (up ? v < 0 : v > 0));
+  const bt = data.backtest[f.model_version];
+  const earnings = data.upcoming_events.find((e) => e.kind === "earnings" && e.date <= f.target_session);
+  return (
+    <MindSays mood={moodOfChance(f.p_up)}>
+      <p>
+        For <b>{sessionDate(f.target_session)}</b>, I give {who} a <b>{share(f.p_up, 0)}</b> chance of ending{" "}
+        {h === "oc" ? "above the price it opens at" : "above its last closing price"}. That&apos;s {leanWord(f.p_up)}
+        {Math.abs(f.p_up - 0.5) >= 0.02 && <> towards {up ? "up" : "down"}</>}.
+      </p>
+      <p>
+        If you had a pretend $1,000 in it {h === "oc" ? "from the open to the close" : "for one day"}, on 9 days out of 10
+        you&apos;d end somewhere between <b>{onThousand(lo)}</b> and <b>{onThousand(hi)}</b>.
+      </p>
+      {pro && (
+        <p>
+          The biggest thing pushing me {up ? "up" : "down"} is <b>{label(pro[0])}</b>
+          {con && <>; the biggest pushing the other way is <b>{label(con[0])}</b></>}. Every factor is listed below.
+        </p>
+      )}
+      {earnings && <p className="text-down">Careful: {who} reports earnings around {sessionDate(earnings.date)}. Prices often jump far more than usual then, and I don&apos;t take that into account.</p>}
+      <p className="text-sm text-muted">
+        {bt?.overall && !bt.verdict.reliable
+          ? <>In testing I was right {share(bt.overall.accuracy)} of the time, about the same as a simple guess. Treat this as a lesson, not a tip.</>
+          : "This is a guess from a model, not advice to buy or sell."}
+      </p>
+    </MindSays>
+  );
+}
+
 function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon }) {
   const up = f.p_up >= 0.5;
   const strength = Math.abs(f.p_up - 0.5);
-  const word = strength < 0.02 ? "a coin flip" : strength < 0.05 ? "a slight lean" : strength < 0.1 ? "a lean" : "a strong lean, for this model";
-  const [lo, hi] = f.range_90.unit === "pct_from_open"
-    ? [f.range_90.low, f.range_90.high]
-    : [(f.range_90.low / f.last_close - 1) * 100, (f.range_90.high / f.last_close - 1) * 100];
+  const word = leanWord(f.p_up);
+  const [lo, hi] = rangeOf(f);
   const bt = data.backtest[f.model_version];
   const mine = bt?.this_symbol;
   return (
@@ -141,7 +188,7 @@ const fmt = (key: string, v: number | null | undefined) => {
   if (key === "relative_volume") return `${num(v)}×`;
   if (key === "f_days_since_report") return `${Math.round(v)} days`;
   if (key === "rsi_14") return num(v, 0);
-  if (key === "change_zscore") return `${num(v, 1)}σ`;
+  if (key === "change_zscore") return `${num(v, 1)}× normal`;
   return `${num(v, 2)}%`;
 };
 
@@ -154,34 +201,42 @@ function Why({ f, board, labels }: { f: Forecast; board: FactorBoard | null; lab
     return <Notice kind="info">{modelName(f.model_version)} uses no inputs: it always says the usual share of up days.</Notice>;
   }
   const total = Object.values(c).reduce((s, v) => s + v, 0);
+  const top = Object.keys(c).sort((a, b) => Math.abs(c[b]) - Math.abs(c[a])).slice(0, 5);
+  const row = (key: string) => {
+    const v = c[key] ?? 0;
+    const w = Math.round((Math.abs(v) / biggest) * 100);
+    return (
+      <li key={key} className="grid grid-cols-[1fr_auto_7rem] items-center gap-3 text-sm">
+        <span>{labels[key] ?? key}</span>
+        <span className="num text-right text-muted">{fmt(key, f.features?.[key])}</span>
+        <span className="flex h-2 items-center" aria-label={`${v >= 0 ? "pushed up" : "pushed down"}, strength ${w} of 100`}>
+          <span className={`h-2 rounded ${v >= 0 ? "bg-up" : "bg-down"}`} style={{ width: `${Math.max(2, w)}%` }} />
+        </span>
+      </li>
+    );
+  };
   return (
-    <Panel title="Why: every factor the model weighed">
+    <Panel title="Why: the reasons behind this guess">
       <p className="px-3 pt-3 text-sm text-muted">
-        Each row is one number the model looked at today. Green pushed the chance up, red pushed it down; longer bars pushed harder.
-        Altogether they pushed {total >= 0 ? "up" : "down"}.
+        Green bars pushed the chance up, red bars pushed it down. Longer bars pushed harder. All together they pushed {total >= 0 ? "up" : "down"}.
       </p>
-      <div className="divide-y divide-line/60">
+      <div className="px-3 py-3">
+        <p className="mb-1.5 text-sm font-medium">The 5 biggest reasons today</p>
+        <ul className="space-y-1">{top.map(row)}</ul>
+      </div>
+      <details className="border-t border-line">
+        <summary className="cursor-pointer select-none px-3 py-2 text-sm text-accent hover:underline">
+          Show all {Object.keys(c).length} numbers, grouped by reason
+        </summary>
+      <div className="divide-y divide-line/60 border-t border-line">
         {groups.map((g) => (
           <div key={g.name} className="px-3 py-3">
             <p className="mb-1.5 text-sm font-medium">{g.name}</p>
-            <ul className="space-y-1">
-              {g.inputs.map(({ key }) => {
-                const v = c[key] ?? 0;
-                const w = Math.round((Math.abs(v) / biggest) * 100);
-                return (
-                  <li key={key} className="grid grid-cols-[1fr_auto_7rem] items-center gap-3 text-sm">
-                    <span>{labels[key] ?? key}</span>
-                    <span className="num text-right text-muted">{fmt(key, f.features?.[key])}</span>
-                    <span className="flex h-2 items-center" aria-label={`${v >= 0 ? "pushed up" : "pushed down"}, strength ${w} of 100`}>
-                      <span className={`h-2 rounded ${v >= 0 ? "bg-up" : "bg-down"}`} style={{ width: `${Math.max(2, w)}%` }} />
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <ul className="space-y-1">{g.inputs.map(({ key }) => row(key))}</ul>
           </div>
         ))}
       </div>
+      </details>
       <p className="border-t border-line px-3 py-2 text-xs text-muted">
         &ldquo;of 100&rdquo; ranks this company against the other S&amp;P 500 companies the same day (100 = highest). Company numbers come from SEC filings, used only after they were public.{" "}
         <Link href="/factors" className="text-accent hover:underline">Which factors help? →</Link>

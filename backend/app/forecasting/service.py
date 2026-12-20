@@ -13,6 +13,7 @@ from app.forecasting.evaluation import evaluate, move_range, price_range, verdic
 from app.forecasting.models import VERSIONS, Forecaster, horizon_of, version
 from app.models import CompanyProfile, Instrument, ModelRun, Prediction, PredictionOutcome, PriceBar
 from app.markets import MARKETS
+from app.services.companies import listings
 from app.services.feeds import COVERAGE, list_events
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
 
@@ -263,7 +264,7 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
         forecasts.sort(key=lambda f: (f["horizon"] != "oc", not f["is_primary"], f["model_version"]))
 
     return {
-        "symbol": symbol, "market": market, "primary_model": primary, "primary_models": primaries, "forecasts": forecasts,
+        "symbol": symbol, "name": listings().get((symbol, market), ("", None))[0], "market": market, "primary_model": primary, "primary_models": primaries, "forecasts": forecasts,
         "exchange_timezone": str(get_calendar(MARKETS[market].calendar).tz),
         "backtest": {v: {"overall": b["overall"], "verdict": b["verdict"], "this_symbol": b["by_symbol"].get(symbol),
                          "first_test_date": b["first_test_date"], "last_test_date": b["last_test_date"]}
@@ -288,12 +289,13 @@ def todays_predictions(session: Session, now: datetime, market: str = "US", hori
         select(Prediction, Instrument.symbol).join(Instrument)
         .where(Instrument.market == market, Prediction.model_version == model, Prediction.target_session == target)
     ).all() if target else []
+    names = listings()
     items = []
     for p, sym in rows:
         feats, contribs = p.inputs["features"], p.inputs["contributions"]
         low, high = ((p.range_low, p.range_high) if p.horizon == "oc"
                      else ((p.range_low / p.last_close - 1) * 100, (p.range_high / p.last_close - 1) * 100))
-        items.append({"symbol": sym, "p_up": p.p_up, "last_close": p.last_close, "move_low_pct": round(low, 3),
+        items.append({"symbol": sym, "name": names.get((sym, market), ("", None))[0], "p_up": p.p_up, "last_close": p.last_close, "move_low_pct": round(low, 3),
                       "move_high_pct": round(high, 3), "as_of_session": p.as_of_session,
                       "up_reasons": [f["label"] for f in _factors(contribs, feats, 1)[:2]],
                       "down_reasons": [f["label"] for f in _factors(contribs, feats, -1)[:2]]})

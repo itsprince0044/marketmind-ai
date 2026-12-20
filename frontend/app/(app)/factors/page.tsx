@@ -12,9 +12,10 @@ const STATUS: Record<FactorStatus, [string, string, string]> = {
   in_model: ["In the model", "The model uses this every night.", "border-up/40 bg-up/10 text-up"],
   no_history: ["Collected, not testable yet", "We gather this data, but not enough past years of it to test fairly.", "border-accent/40 bg-accent/10 text-accent"],
   can_add: ["Can be added", "Free data exists. Not added yet.", "border-line bg-raised text-ink"],
+  removed: ["Tested, taken out", "It made my guesses worse in the test, so I stopped using it.", "border-down/40 bg-down/10 text-down"],
   cannot: ["Can't measure honestly", "No free, testable source.", "border-line text-muted"],
 };
-const ORDER: FactorStatus[] = ["in_model", "no_history", "can_add", "cannot"];
+const ORDER: FactorStatus[] = ["in_model", "removed", "no_history", "can_add", "cannot"];
 
 export default function FactorsPage() {
   return (

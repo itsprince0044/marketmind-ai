@@ -5,8 +5,10 @@ backward-looking rolling windows). Target: return from close t to close t+1, whe
 very next exchange session. A forecast for row t is made after the close of t, before t+1 opens.
 Second target ("oc", buy at the open, sell at the close): return from the open of t+1 to the close of t+1.
 
-Company-filing features come from SEC XBRL facts, each used only from the day after the SEC received it,
-ranked against the other stocks on the same day (0 = lowest, 1 = highest) so sizes don't matter.
+The one company-filing feature (share count change) comes from SEC XBRL facts, used only from the day after
+the SEC received it, ranked against the other stocks on the same day (0 = lowest, 1 = highest).
+v3 dropped the profit, sales, margin and debt features: the factor study (factor-study-v2) found that removing
+them made forecasts better in both forecast types.
 """
 
 import numpy as np
@@ -43,23 +45,9 @@ FEATURES = {  # name -> readable label
     "mkt_ret_5d": "S&P 500 over 5 days (%)",
     "mkt_dist_sma_50": "S&P 500 vs its 50-day average (%)",
     # company filings, ranked 0-1 against the day's other stocks
-    "f_ey": "Profit vs share price (rank)",
-    "f_sy": "Sales vs share price (rank)",
-    "f_cfy": "Cash flow vs share price (rank)",
-    "f_bm": "Book value vs share price (rank)",
-    "f_gpa": "Gross profit vs assets (rank)",
-    "f_roa": "Profit vs assets (rank)",
-    "f_accruals": "Profit not backed by cash (rank)",
-    "f_rev_growth": "Sales growth, year on year (rank)",
-    "f_asset_growth": "Asset growth, year on year (rank)",
-    "f_sue": "Last earnings surprise (rank)",
-    "f_equity_ratio": "Owned outright, low debt (rank)",
     "f_share_change": "Share count change, buybacks (rank)",
-    "f_days_since_report": "Days since last earnings report",
 }
-FUND = {"f_ey": "ey", "f_sy": "sy", "f_cfy": "cfy", "f_bm": "bm", "f_gpa": "gpa", "f_roa": "roa", "f_accruals": "accruals",
-        "f_rev_growth": "rev_growth", "f_asset_growth": "asset_growth", "f_sue": "sue", "f_equity_ratio": "equity_ratio",
-        "f_share_change": "share_change"}
+FUND = {"f_share_change": "share_change"}
 
 # Which of the common "what moves a stock" factors each feature stands for. The factor page reads this.
 GROUPS = {
@@ -68,8 +56,6 @@ GROUPS = {
     "Investor sentiment and market psychology": ["rsi_14", "macd_hist_pct", "change_zscore"],
     "Market liquidity and trading volume": ["relative_volume", "volatility_20d", "oc_vol_20d"],
     "Market cycles (bull and bear markets)": ["mkt_ret_1d", "mkt_ret_5d", "mkt_dist_sma_50"],
-    "Company earnings and revenue": ["f_ey", "f_sy", "f_rev_growth", "f_sue", "f_days_since_report"],
-    "Profit margins and debt levels": ["f_gpa", "f_roa", "f_cfy", "f_accruals", "f_equity_ratio", "f_bm", "f_asset_growth"],
     "Dividends and share buybacks": ["f_share_change"],
 }
 HORIZONS = {  # what each forecast type predicts: (up/down label column, return column, volatility for its range)
@@ -115,12 +101,11 @@ def add_filings(f: pd.DataFrame, symbol: str) -> pd.DataFrame:
     """Company-filing values for one symbol's rows (NaN where there are no SEC facts on disk)."""
     facts, splits = fu.load(symbol)
     if facts is None:
-        return f.assign(**{k: np.nan for k in FUND}, f_days_since_report=np.nan)
+        return f.assign(**{k: np.nan for k in FUND})
     daily = fu.daily_features(f[["date", "close"]].assign(date=pd.to_datetime(f["date"])), facts, splits)
     out = f.reset_index(drop=True)
     for k, col in FUND.items():
         out[k] = daily[col].to_numpy()
-    out["f_days_since_report"] = daily["days_since_report"].to_numpy()
     return out
 
 
@@ -157,7 +142,7 @@ def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
         f = symbol_features(g.reset_index(drop=True), g["calendar"].iloc[0]).iloc[WARMUP:]
         f = f.merge(mkt_f, on="date", how="left") if mkt_f is not None else f.assign(
             mkt_ret_1d=np.nan, mkt_ret_5d=np.nan, mkt_dist_sma_50=np.nan)
-        f = add_filings(f, symbol) if market == "US" else f.assign(**{k: np.nan for k in FUND}, f_days_since_report=np.nan)
+        f = add_filings(f, symbol) if market == "US" else f.assign(**{k: np.nan for k in FUND})
         frames.append(f.assign(symbol=symbol, sector=g["sector"].iloc[0] or "Unknown"))
     if not frames:
         return pd.DataFrame(columns=COLUMNS)

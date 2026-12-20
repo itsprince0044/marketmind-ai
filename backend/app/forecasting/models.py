@@ -11,16 +11,17 @@ from sklearn.preprocessing import StandardScaler
 from app.forecasting.dataset import FEATURE_COLUMNS
 
 # Bump the version whenever features, parameters or targets change: records stay comparable.
-# v2: company-filing and open-to-close features. Records of v1 forecasts stay as they were.
+# v2: company-filing and open-to-close features. v3: profit/sales/margin/debt features removed (they hurt).
+# Records of older forecasts stay as they were.
 VERSIONS = {
-    "base_rate": "base_rate-v2",  # P(up) = share of up sessions in the training data. The bar to beat.
-    "logistic": "logistic-v2",  # statistical baseline: regularised linear model
-    "lightgbm": "lightgbm-v2",  # gradient-boosted trees
+    "base_rate": "base_rate-v3",  # P(up) = share of up sessions in the training data. The bar to beat.
+    "logistic": "logistic-v3",  # statistical baseline: regularised linear model
+    "lightgbm": "lightgbm-v3",  # gradient-boosted trees
 }
 
 
 def version(name: str, horizon: str = "1d") -> str:
-    """'logistic-v2' for close-to-close, 'logistic-oc-v2' for buy-at-open, sell-at-close."""
+    """'logistic-v3' for close-to-close, 'logistic-oc-v3' for buy-at-open, sell-at-close."""
     return VERSIONS[name] if horizon == "1d" else VERSIONS[name].replace("-v", f"-{horizon}-v")
 
 

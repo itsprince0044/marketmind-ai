@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 MIN_TRAIN_SESSIONS, STEP = 504, 63  # retrain every quarter in the backtest: 500 stocks x 16 years is ~2M rows
 MAX_TRAIN_ROWS = 400_000  # random sample of the past per retrain, so a backtest finishes in minutes
 TARGETS = {"1d": "next-session close > this close", "oc": "next-session close > next-session open"}
-FACTOR_STUDY = "factor-study-v2"
+FACTOR_STUDY = "factor-study-v3"
 
 
 def run_backtest(session: Session, market: str = "US", data: pd.DataFrame | None = None) -> dict:

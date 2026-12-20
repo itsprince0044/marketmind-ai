@@ -269,7 +269,7 @@ export type LastResults = { session: string; n: number; right: number; up_days: 
   rose: CheckedPick[]; rose_right: number; fell: CheckedPick[]; fell_right: number };
 export type FactorTest = { brier_gain: number; se: number; accuracy_without: number; accuracy_gain_pts: number;
   result: "helped" | "hurt" | "no clear effect" };
-export type FactorStatus = "in_model" | "no_history" | "can_add" | "cannot";
+export type FactorStatus = "in_model" | "no_history" | "can_add" | "removed" | "cannot";
 export type FactorBoard = {
   factors: { name: string; status: FactorStatus; how: string; inputs: { key: string; label: string }[];
     tested: Partial<Record<Horizon, FactorTest>> }[];

@@ -3,6 +3,7 @@
 status: in_model = the model uses it now (its features are listed in dataset.GROUPS)
         no_history = we collect the data, but not enough past years of it to test fairly
         can_add = free data exists; not added yet
+        removed = tested in the model, made forecasts worse, so taken out
         cannot = no honest, free, testable source
 """
 
@@ -11,12 +12,14 @@ from app.forecasting.dataset import FEATURES, GROUPS
 FACTORS = [
     ("Supply and demand", "in_model", "More buyers than sellers pushes a price up. We see it in recent price moves, "
      "where the price sits against its own averages and its 52-week high and low."),
-    ("Company earnings and revenue", "in_model", "Profit and sales from each company's SEC filings, compared with "
-     "its share price, plus how much the last quarter's profit surprised and how long ago it was reported."),
+    ("Company earnings and revenue", "removed", "Tested in Dec 2026: profit and sales from SEC filings against the "
+     "share price, the last earnings surprise and days since the report. Taking them out made both forecast types "
+     "better over 2010-2026, so the model no longer uses them."),
     ("Future earnings guidance", "cannot", "What a company says about next year is spoken on earnings calls and "
      "isn't in a free, structured form we can test."),
-    ("Profit margins and debt levels", "in_model", "Gross profit, profit and cash flow against assets, how much of "
-     "the company is owned outright (low debt), and profit not backed by cash, from SEC filings."),
+    ("Profit margins and debt levels", "removed", "Tested: gross profit, profit and cash flow against assets, debt "
+     "and profit not backed by cash, from SEC filings. Taking them out made both forecast types better, so the "
+     "model no longer uses them."),
     ("Dividends and share buybacks", "in_model", "Buybacks show up as a falling share count in SEC filings. "
      "Dividend history isn't in the model yet."),
     ("New product launches or recalls", "cannot", "Only in news headlines, and we don't keep enough years of "

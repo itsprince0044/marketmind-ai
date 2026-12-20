@@ -72,7 +72,7 @@ async function Home({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         <ol className="grid gap-3 p-3 text-sm md:grid-cols-4">
           {[
             ["1. Collect", "Every evening after the US close: each stock's prices and volume, the S&P 500, and each company's SEC filings."],
-            ["2. Measure", "Turn them into 32 numbers per stock, each tied to a factor that moves prices. See Factors."],
+            ["2. Measure", "Turn them into 20 numbers per stock, each tied to a factor that moves prices. See Factors."],
             ["3. Weigh", "A model trained on years of past days weighs those numbers into a chance of the price ending higher."],
             ["4. Check", "Next day we compare every prediction with what really happened. See Track record."],
           ].map(([t, d]) => <li key={t}><p className="font-medium">{t}</p><p className="text-muted">{d}</p></li>)}

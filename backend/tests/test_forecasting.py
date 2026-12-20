@@ -188,6 +188,14 @@ def test_predict_score_and_track(stored):
     assert len(f["forecasts"]) == 6 and all(x["outcome"] for x in f["forecasts"])
     assert f["forecasts"][0]["horizon"] == "oc" and f["forecasts"][0]["range_90"]["unit"] == "pct_from_open"
     assert f["forecasts"][0]["positive_factors"] or f["forecasts"][0]["negative_factors"]
+    c = f["company"]  # synthetic symbol: no SEC facts, so no size; the daily move comes from its prices
+    assert c["market_cap"] is None and c["daily_move_pct"] > 0 and c["risk"] in {"Calm", "Normal", "Wild"}
+
+    from app.forecasting.service import last_results
+    r = last_results(db, "US", "lightgbm-oc-v2")
+    assert r["session"] == date(2025, 7, 1) and r["n"] == 1 and len(r["rose"]) == len(r["fell"]) == 1
+    assert r["right"] == int((r["rose"][0]["p_up"] >= 0.5) == r["rose"][0]["went_up"])
+    assert last_results(db, "US", "logistic-oc-v2")["n"] == 1 and last_results(db, "US", "nope-v9") is None
 
 
 def test_backtest_and_api(stored):

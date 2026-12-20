@@ -1,5 +1,4 @@
 import { Titled } from "@/components/Hint";
-import Link from "next/link";
 
 export function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (

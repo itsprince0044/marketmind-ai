@@ -13,7 +13,8 @@ from app.forecasting.evaluation import evaluate, move_range, price_range, verdic
 from app.forecasting.models import VERSIONS, Forecaster, horizon_of, version
 from app.models import CompanyProfile, Instrument, ModelRun, Prediction, PredictionOutcome, PriceBar
 from app.markets import MARKETS
-from app.services.companies import listings
+from app.services.companies import group_of, listings
+from app.studies import fundamentals as fu
 from app.services.feeds import COVERAGE, list_events
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
 
@@ -233,6 +234,31 @@ def _factors(contributions: dict, features: dict, sign: int) -> list[dict]:
     return [{"feature": k, "label": FEATURES[k], "value": features.get(k), "contribution": v} for k, v in items]
 
 
+SIZES = [(200e9, "Giant"), (10e9, "Large"), (2e9, "Medium"), (0, "Small")]  # common US market-cap bands
+
+
+def company_card(session: Session, inst: Instrument | None, symbol: str, market: str, forecasts: list[dict]) -> dict:
+    """Who the company is, in facts: industry, size, and how much it usually moves. Nothing here is a forecast."""
+    name, group = listings().get((symbol, market), ("", None))
+    prof = session.get(CompanyProfile, inst.id) if inst else None
+    out = {"name": name, "industry": prof.sic_description.capitalize() if prof and prof.sic_description else None,
+           "group": group or (group_of(prof.sic) if prof else None), "market_cap": None, "size": None,
+           "shares_date": None, "daily_move_pct": None, "risk": None}
+    f = next((x for x in forecasts if x["horizon"] == "1d"), None)
+    if f and f["features"].get("volatility_20d") is not None:
+        daily = f["features"]["volatility_20d"] / np.sqrt(252)  # yearly % -> a typical day's move
+        out["daily_move_pct"] = round(float(daily), 2)
+        out["risk"] = "Calm" if daily < 1.3 else "Normal" if daily < 2.5 else "Wild"
+    facts, splits = fu.load(symbol) if market == "US" else (None, [])
+    if f and facts and facts.get("shares"):
+        end, shares, _ = facts["shares"][-1]
+        # an old share count gives a false size (see fundamentals.daily_features): only trust a recent one
+        if (pd.Timestamp(f["as_of_session"]) - pd.Timestamp(end)).days <= 200:
+            cap = shares * fu.split_factor_after(splits, end) * f["last_close"]
+            out |= {"market_cap": round(cap), "size": next(n for lo, n in SIZES if cap >= lo), "shares_date": end}
+    return out
+
+
 def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "US") -> dict:
     symbol = symbol.upper()
     inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
@@ -266,7 +292,9 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
     return {
         "symbol": symbol, "name": listings().get((symbol, market), ("", None))[0], "market": market, "primary_model": primary, "primary_models": primaries, "forecasts": forecasts,
         "exchange_timezone": str(get_calendar(MARKETS[market].calendar).tz),
+        "company": company_card(session, inst, symbol, market, forecasts),
         "backtest": {v: {"overall": b["overall"], "verdict": b["verdict"], "this_symbol": b["by_symbol"].get(symbol),
+                         "calibration": b.get("calibration", []),
                          "first_test_date": b["first_test_date"], "last_test_date": b["last_test_date"]}
                      for v, b in backtests.items()},
         "live_90d": {v: {"overall": m["overall"], "verdict": m["verdict"]}
@@ -300,6 +328,7 @@ def todays_predictions(session: Session, now: datetime, market: str = "US", hori
                       "up_reasons": [f["label"] for f in _factors(contribs, feats, 1)[:2]],
                       "down_reasons": [f["label"] for f in _factors(contribs, feats, -1)[:2]]})
     items.sort(key=lambda x: -x["p_up"])
+    last = last_results(session, market, model)
     b = backtests.get(model, {})
     live = live_performance(session, now, 90, market=market).get(model)
     return {"market": market, "horizon": horizon, "model": model, "target_session": target,
@@ -307,5 +336,30 @@ def todays_predictions(session: Session, now: datetime, market: str = "US", hori
             "backtest": {"overall": b["overall"], "verdict": b["verdict"], "first_test_date": b["first_test_date"],
                          "last_test_date": b["last_test_date"], "symbols": len(b["symbols"])} if b else None,
             "live_90d": {"overall": live["overall"], "verdict": live["verdict"]} if live else None,
-            "items": items,
+            "items": items, "last_results": last,
             "disclaimer": "Chances from a statistical model, not investment advice. Check its track record first."}
+
+
+TOP = 15  # the "most likely to rise / fall" lists on the predictions page
+
+
+def last_results(session: Session, market: str, model: str) -> dict | None:
+    """How the newest checked day of one model went: its top picks each way, and every stock."""
+    day = session.scalar(select(func.max(Prediction.target_session)).join(Instrument).join(PredictionOutcome)
+                         .where(Instrument.market == market, Prediction.model_version == model))
+    if not day:
+        return None
+    rows = session.execute(
+        select(Prediction.p_up, Instrument.symbol, PredictionOutcome.went_up, PredictionOutcome.actual_return_pct)
+        .join(Instrument).join(PredictionOutcome)
+        .where(Instrument.market == market, Prediction.model_version == model, Prediction.target_session == day)
+    ).all()
+    rows = sorted(rows, key=lambda r: -r.p_up)
+    names = listings()
+    pick = lambda r: {"symbol": r.symbol, "name": names.get((r.symbol, market), ("", None))[0], "p_up": r.p_up,  # noqa: E731
+                      "went_up": r.went_up, "return_pct": round(r.actual_return_pct, 2)}
+    rise, fall = rows[:TOP], rows[-TOP:][::-1]
+    return {"session": day, "n": len(rows), "right": sum((r.p_up >= 0.5) == r.went_up for r in rows),
+            "rose": [pick(r) for r in rise], "rose_right": sum(r.went_up for r in rise),
+            "fell": [pick(r) for r in fall], "fell_right": sum(not r.went_up for r in fall),
+            "up_days": sum(r.went_up for r in rows)}

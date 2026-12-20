@@ -243,7 +243,9 @@ export type StockForecast = {
   primary_models: Record<Horizon, string>;
   feature_labels: Record<string, string>;
   forecasts: Forecast[];
-  backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string }>;
+  backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string;
+    calibration: { n: number; mean_forecast: number; observed_up_rate: number }[] }>;
+  company: Company;
   live_90d: Record<string, { overall: Metrics | null; verdict: Verdict }>;
   upcoming_events: CorporateEvent[];
   upcoming_events_note: string;
@@ -257,8 +259,14 @@ export type Predictions = {
   market: string; horizon: Horizon; model: string; target_session: string | null; made_at: string | null;
   backtest: { overall: Metrics | null; verdict: Verdict; first_test_date: string; last_test_date: string; symbols: number } | null;
   live_90d: { overall: Metrics | null; verdict: Verdict } | null;
-  items: PredictionRow[]; disclaimer: string;
+  items: PredictionRow[]; last_results: LastResults | null; disclaimer: string;
 };
+export type Company = { name: string; industry: string | null; group: string | null; market_cap: number | null;
+  size: "Giant" | "Large" | "Medium" | "Small" | null; shares_date: string | null; daily_move_pct: number | null;
+  risk: "Calm" | "Normal" | "Wild" | null };
+export type CheckedPick = { symbol: string; name: string; p_up: number; went_up: boolean; return_pct: number };
+export type LastResults = { session: string; n: number; right: number; up_days: number;
+  rose: CheckedPick[]; rose_right: number; fell: CheckedPick[]; fell_right: number };
 export type FactorTest = { brier_gain: number; se: number; accuracy_without: number; accuracy_gain_pts: number;
   result: "helped" | "hurt" | "no clear effect" };
 export type FactorStatus = "in_model" | "no_history" | "can_add" | "cannot";

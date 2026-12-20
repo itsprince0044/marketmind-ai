@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { MindSays, moodOfChance } from "@/components/Mind";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Daily, type FactorBoard, type Forecast, type Horizon, type StockForecast } from "@/lib/api";
-import { exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
+import { api, type Company, type Daily, type FactorBoard, type Forecast, type Horizon, type StockForecast } from "@/lib/api";
+import { compact, exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
 import { HORIZON, horizonOf, modelIdea, modelName, onThousand, share } from "@/lib/models";
 
 export default function StockPage({ params, searchParams }: PageProps<"/stock/[symbol]">) {
@@ -59,6 +59,8 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </nav>
       </div>
 
+      {f && <About c={f.company} symbol={meta.symbol} earnings={f.upcoming_events.find((e) => e.kind === "earnings")?.date} />}
+
       {!f ? <Notice>{fc.ok ? "" : fc.error}</Notice> : !main ? (
         <Notice kind="info">No {HORIZON[h].long.toLowerCase()} prediction stored for {meta.symbol} yet. Predictions are made every night after the US close.</Notice>
       ) : (
@@ -101,32 +103,53 @@ const leanWord = (p: number) => {
   return s < 0.02 ? "a coin flip" : s < 0.05 ? "a slight lean" : s < 0.1 ? "a lean" : "a strong lean, for this model";
 };
 
+/** What really happened on past test days when this model gave a similar chance (the nearest of its 5 groups). */
+function pastLikeThis(f: Forecast, data: StockForecast) {
+  const cal = data.backtest[f.model_version]?.calibration ?? [];
+  if (!cal.length) return null;
+  return cal.reduce((a, b) => (Math.abs(b.mean_forecast - f.p_up) < Math.abs(a.mean_forecast - f.p_up) ? b : a));
+}
+
+const marketWord = (p: number) => {
+  const s = Math.abs(p - 0.5);
+  if (s < 0.02) return "neutral (no real lean either way)";
+  return `${s < 0.05 ? "slightly " : ""}${p > 0.5 ? "bullish (expecting up)" : "bearish (expecting down)"}`;
+};
+
 /** Mind's plain-words summary of one prediction, written from the numbers below it. */
 function Explain({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon }) {
   const who = data.name || data.symbol;
   const up = f.p_up >= 0.5;
   const [lo, hi] = rangeOf(f);
   const c = Object.entries(f.contributions ?? {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-  const label = (k: string) => (data.feature_labels[k] ?? k).replace(/ \((%|rank|× normal|×|yearly %|% of price|RSI)\)$/, "").replace(", 0 to 100", "").toLowerCase();
+  const label = (k: string) => (data.feature_labels[k] ?? k).replace(/ \((%|rank|× normal|×|yearly %|% of price|RSI)\)$/, "").replace(", 0 to 100", "");
+  const lower = (k: string) => { const t = label(k); return /^[A-Z]{2}|^S&P/.test(t) ? t : t[0].toLowerCase() + t.slice(1); };
   const pro = c.find(([, v]) => (up ? v > 0 : v < 0));
   const con = c.find(([, v]) => (up ? v < 0 : v > 0));
   const bt = data.backtest[f.model_version];
   const earnings = data.upcoming_events.find((e) => e.kind === "earnings" && e.date <= f.target_session);
+  const past = pastLikeThis(f, data);
   return (
     <MindSays mood={moodOfChance(f.p_up)}>
       <p>
         For <b>{sessionDate(f.target_session)}</b>, I give {who} a <b>{share(f.p_up, 0)}</b> chance of ending{" "}
         {h === "oc" ? "above the price it opens at" : "above its last closing price"}. That&apos;s {leanWord(f.p_up)}
-        {Math.abs(f.p_up - 0.5) >= 0.02 && <> towards {up ? "up" : "down"}</>}.
+        {Math.abs(f.p_up - 0.5) >= 0.02 && <> towards {up ? "up" : "down"}</>}. In market words, I&apos;m {marketWord(f.p_up)}.
       </p>
+      {past && (
+        <p>
+          On past days when I gave a chance like this (about {share(past.mean_forecast)}), the price really ended higher{" "}
+          <b>{share(past.observed_up_rate)}</b> of the time.
+        </p>
+      )}
       <p>
         If you had a pretend $1,000 in it {h === "oc" ? "from the open to the close" : "for one day"}, on 9 days out of 10
         you&apos;d end somewhere between <b>{onThousand(lo)}</b> and <b>{onThousand(hi)}</b>.
       </p>
       {pro && (
         <p>
-          The biggest thing pushing me {up ? "up" : "down"} is <b>{label(pro[0])}</b>
-          {con && <>; the biggest pushing the other way is <b>{label(con[0])}</b></>}. Every factor is listed below.
+          The biggest thing pushing me {up ? "up" : "down"} is <b>{lower(pro[0])}</b>
+          {con && <>; the biggest pushing the other way is <b>{lower(con[0])}</b></>}. Every factor is listed below.
         </p>
       )}
       {earnings && <p className="text-down">Careful: {who} reports earnings around {sessionDate(earnings.date)}. Prices often jump far more than usual then, and I don&apos;t take that into account.</p>}
@@ -153,12 +176,12 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
         <p className={`num text-5xl font-semibold ${strength < 0.02 ? "text-muted" : up ? "text-up" : "text-down"}`}>{share(f.p_up, 0)}</p>
         <p className="text-lg">
           chance it ends {h === "oc" ? "above its opening price" : "above today's close"}
-          <span className="block text-sm text-muted">That is {word} towards {up ? "up" : "down"}.</span>
+          <span className="block text-sm text-muted">That is {word}{strength >= 0.02 ? ` towards ${up ? "up" : "down"}` : ""}.</span>
         </p>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <Box label="On a pretend $1,000" value={`${onThousand(lo)} to ${onThousand(hi)}`}
-          note={`Where the money would likely end (9 days in 10), ${h === "oc" ? "bought at the open, sold at the close" : "held one day"}.`} />
+          note={`Where the money would likely end (9 days in 10), ${h === "oc" ? "bought at the open, sold at the close" : "held one day"}, before fees and the buy/sell price gap.`} />
         <Box label="This model in testing" value={bt?.overall ? `${share(bt.overall.accuracy)} right` : "not tested"}
           note={bt?.overall ? `A simple guess was right ${share(bt.overall.naive_accuracy)}. ${bt.verdict.reliable ? "It beat the guess." : "It did not beat the guess."}` : "No backtest yet."} />
         <Box label={`On ${data.symbol} itself`} value={mine ? `${share(mine.accuracy)} right` : "—"}
@@ -172,11 +195,35 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
   );
 }
 
-function Box({ label, value, note }: { label: string; value: string; note: string }) {
+const RISK = {
+  Calm: "Moves less than most stocks. Smaller wins and smaller losses.",
+  Normal: "Moves about as much as a typical big US stock.",
+  Wild: "Moves a lot. Big swings both ways, so the pretend $1,000 range is wide.",
+};
+
+/** Facts about the company itself, before any prediction: what it does, how big, how jumpy. */
+function About({ c, symbol, earnings }: { c: Company; symbol: string; earnings?: string }) {
+  const move = c.daily_move_pct;
+  return (
+    <Panel title={`About ${c.name || symbol}`}>
+      <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Box text label="What it does" value={c.industry ?? "Not on file"} note={c.group ? `Part of: ${c.group}` : "Industry from SEC records."} />
+        <Box text label="How big" value={c.size ? `${c.size} company` : "Not known"}
+          note={c.market_cap ? `Worth about $${compact(c.market_cap)} (all its shares × the last price).` : "No recent share count in its SEC filings."} />
+        <Box label="A normal day" value={move != null ? `±${num(move, 1)}%` : "—"}
+          note={move != null ? `${c.risk}: ${RISK[c.risk ?? "Normal"]} On $1,000 that is about ±$${Math.round(move * 10)}.` : "Not enough recent prices."} />
+        <Box text label="Next earnings report" value={earnings ? sessionDate(earnings) : "None in 2 weeks"}
+          note={earnings ? "Prices often jump much more than normal on this day." : "No company results due soon, so fewer surprise jumps."} />
+      </div>
+    </Panel>
+  );
+}
+
+function Box({ label, value, note, text }: { label: string; value: string; note: string; text?: boolean }) {
   return (
     <div className="rounded border border-line p-3">
       <p className="text-xs text-muted">{label}</p>
-      <p className="num text-lg">{value}</p>
+      <p className={`${text ? "font-medium" : "num"} text-lg leading-snug`}>{value}</p>
       <p className="text-xs text-muted">{note}</p>
     </div>
   );

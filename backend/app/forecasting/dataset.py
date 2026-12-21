@@ -4,6 +4,10 @@ Row for (symbol, date t): features use only bars up to and including t (all indi
 backward-looking rolling windows). Target: return from close t to close t+1, where t+1 must be the
 very next exchange session. A forecast for row t is made after the close of t, before t+1 opens.
 Second target ("oc", buy at the open, sell at the close): return from the open of t+1 to the close of t+1.
+Third target ("5d", swing): return from close t to the close 5 sessions later.
+v4 tested Bollinger, ATR, Stochastic, OBV, support/resistance, VIX, Treasury yields and industry moves as inputs:
+none raised the hit rate of strong calls, most lowered it, so none are inputs. The VIX and the S&P 500 vs its
+200-day average are kept as context columns (not inputs) for the careful-mode breakdown.
 
 The one company-filing feature (share count change) comes from SEC XBRL facts, used only from the day after
 the SEC received it, ranked against the other stocks on the same day (0 = lowest, 1 = highest).
@@ -16,7 +20,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.markets import MARKETS
+from app.markets import MACRO, MARKETS
 from app.models import CompanyProfile, Instrument, PriceBar
 from app.services.indicators import add_indicators
 from app.services.validation import get_calendar
@@ -61,9 +65,13 @@ GROUPS = {
 HORIZONS = {  # what each forecast type predicts: (up/down label column, return column, volatility for its range)
     "1d": ("target_up", "target_return", "volatility_20d"),  # close today -> close next session
     "oc": ("target_oc_up", "target_oc_return", "oc_vol_20d"),  # open next session -> close next session
+    "5d": ("target_5d_up", "target_5d_return", "volatility_20d"),  # close today -> close 5 sessions later
 }
+SESSIONS = {"1d": 1, "oc": 1, "5d": 5}  # sessions until a forecast's result is known
+MARKET_COLUMNS = ["mkt_ret_1d", "mkt_ret_5d", "mkt_dist_sma_50", "mkt_dist_sma_200", "vix"]
 FEATURE_COLUMNS = list(FEATURES)
-COLUMNS = ["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "target_return", "target_up", "target_oc_return", "target_oc_up"]
+COLUMNS = ["symbol", "sector", "date", "close", *FEATURE_COLUMNS, "mkt_dist_sma_200", "vix", "target_return", "target_up",
+           "target_oc_return", "target_oc_up", "target_5d_return", "target_5d_up"]
 
 
 def symbol_features(bars: pd.DataFrame, calendar_code: str = "XNYS") -> pd.DataFrame:
@@ -94,6 +102,11 @@ def symbol_features(bars: pd.DataFrame, calendar_code: str = "XNYS") -> pd.DataF
     f["target_up"] = (f["target_return"] > 0).astype(float).where(f["target_return"].notna())
     f["target_oc_return"] = oc.shift(-1).where(valid)
     f["target_oc_up"] = (f["target_oc_return"] > 0).astype(float).where(f["target_oc_return"].notna())
+    # swing: the bar 5 rows on must be the 5th next session (no missing days in between)
+    after = {t: n for t, n in zip((s.date() for s in sessions[:-5]), (s.date() for s in sessions[5:]))}
+    valid5 = [n == after.get(t) for t, n in zip(d["date"], d["date"].shift(-5))]
+    f["target_5d_return"] = ((d["close"].shift(-5) / d["close"] - 1) * 100).where(valid5)
+    f["target_5d_up"] = (f["target_5d_return"] > 0).astype(float).where(f["target_5d_return"].notna())
     return f
 
 
@@ -109,14 +122,19 @@ def add_filings(f: pd.DataFrame, symbol: str) -> pd.DataFrame:
     return out
 
 
-def market_features(bars: pd.DataFrame) -> pd.DataFrame:
+def market_features(bars: pd.DataFrame, vix: pd.DataFrame | None = None) -> pd.DataFrame:
+    """bars: the index ETF. vix: date/close of "^VIX" where stored (US only)."""
     d = add_indicators(bars)
-    return pd.DataFrame({
+    out = pd.DataFrame({
         "date": d["date"],
         "mkt_ret_1d": d["change_pct"],
         "mkt_ret_5d": d["close"].pct_change(5) * 100,
         "mkt_dist_sma_50": (d["close"] / d["sma_50"] - 1) * 100,
+        "mkt_dist_sma_200": (d["close"] / d["sma_200"] - 1) * 100,
     })
+    v = vix.set_index("date")["close"] if vix is not None and len(vix) else pd.Series(dtype=float)
+    out["vix"] = v.reindex(out["date"]).ffill(limit=3).to_numpy()
+    return out
 
 
 def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
@@ -130,18 +148,19 @@ def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
         .order_by(Instrument.symbol, PriceBar.session_date)
     ).all()
     raw = pd.DataFrame(rows, columns=["symbol", "calendar", "sector", "date", "open", "high", "low", "close", "volume"])
+    vix = raw.loc[raw["symbol"] == "^VIX", ["date", "close"]]
+    raw = raw[~raw["symbol"].isin(MACRO)]  # market series, not stocks
     if raw.empty:
         return pd.DataFrame(columns=COLUMNS)
 
     mkt = raw[raw["symbol"] == MARKETS[market].index_proxy]  # SPY for the US, ISF for the UK, ...
-    mkt_f = market_features(mkt.reset_index(drop=True)) if len(mkt) > 50 else None
+    mkt_f = market_features(mkt.reset_index(drop=True), vix) if len(mkt) > 50 else None
     frames = []
     for symbol, g in raw.groupby("symbol"):
         if len(g) <= WARMUP + 20:
             continue
         f = symbol_features(g.reset_index(drop=True), g["calendar"].iloc[0]).iloc[WARMUP:]
-        f = f.merge(mkt_f, on="date", how="left") if mkt_f is not None else f.assign(
-            mkt_ret_1d=np.nan, mkt_ret_5d=np.nan, mkt_dist_sma_50=np.nan)
+        f = f.merge(mkt_f, on="date", how="left") if mkt_f is not None else f.assign(**{c: np.nan for c in MARKET_COLUMNS})
         f = add_filings(f, symbol) if market == "US" else f.assign(**{k: np.nan for k in FUND})
         frames.append(f.assign(symbol=symbol, sector=g["sector"].iloc[0] or "Unknown"))
     if not frames:
@@ -149,5 +168,6 @@ def load_dataset(session: Session, market: str = "US") -> pd.DataFrame:
     out = pd.concat(frames, ignore_index=True)
     out[FEATURE_COLUMNS] = out[FEATURE_COLUMNS].replace([np.inf, -np.inf], np.nan)
     out[list(FUND)] = out.groupby("date")[list(FUND)].rank(pct=True)  # vs the same day's other stocks
-    out[FEATURE_COLUMNS] = out[FEATURE_COLUMNS].astype("float32")  # ~2.5M rows: halve the memory
+    out[FEATURE_COLUMNS] = out[FEATURE_COLUMNS].astype("float32")
+    out[["mkt_dist_sma_200", "vix"]] = out[["mkt_dist_sma_200", "vix"]].astype("float32")  # ~2.5M rows: halve the memory
     return out[COLUMNS]

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const NAV = [["/", "Predictions"], ["/factors", "Factors"], ["/accuracy", "Track record"], ["/terms", "Words"]];
+const NAV = [["/", "Predictions"], ["/factors", "Factors"], ["/accuracy", "Track record"], ["/mystocks", "My stocks"], ["/paper", "Paper portfolio"], ["/terms", "Words"]];
 
 export function MainNav() {
   const path = usePathname();

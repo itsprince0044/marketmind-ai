@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.markets import MARKETS
+from app.markets import MACRO, MARKETS
 from app.models import IngestionRun, Instrument, PriceBar
 from app.providers.base import MarketDataProvider, ProviderError
 from app.services.validation import validate_daily_bars
@@ -76,7 +76,8 @@ def ingest_symbol(
             bars, report = validate_daily_bars(raw.rows, calendar_code, now=now)
             session.execute(delete(PriceBar).where(PriceBar.instrument_id == inst.id))
 
-        if run.mode != "incremental" and len(kept := trim_broken_history(bars)) < len(bars):
+        # yields near zero (2020-21) swing by huge ratios: that's real, not a broken price history
+        if run.mode != "incremental" and symbol not in MACRO and len(kept := trim_broken_history(bars)) < len(bars):
             log.warning("%s: dropped %d bars before the price jump on %s", symbol, len(bars) - len(kept), kept[0].date)
             bars = kept
 

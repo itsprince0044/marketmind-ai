@@ -6,7 +6,7 @@ import { MindSays } from "@/components/Mind";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Evaluation, type Horizon, type Performance } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
-import { HORIZON, horizonOf, modelName } from "@/lib/models";
+import { HORIZON, HORIZONS, asHorizon, horizonOf, modelName } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Track record" };
 
@@ -15,9 +15,9 @@ const p = (v: number | null | undefined, d = 1) => (v == null ? "—" : `${(v * 
 
 export default function AccuracyPage({ searchParams }: PageProps<"/accuracy">) {
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-4xl space-y-10 pb-10 pt-4">
       <div>
-        <Titled title="How good are our forecasts?" as="h2" className="text-xl font-semibold" />
+        <Titled title="How good are our forecasts?" as="h2" className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl" />
       </div>
       <MindSays>
         <p>
@@ -41,24 +41,28 @@ const of100 = (v: number | null | undefined) => (v == null ? "—" : `${Math.rou
 
 async function Tracker({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const h: Horizon = sp.h === "1d" ? "1d" : "oc";
+  const h = asHorizon(sp.h);
   const raw = Number(sp.window);
   const window = WINDOWS.includes(raw) ? raw : 30;
   const link = (q: { h?: Horizon; w?: number }) => `/accuracy?h=${q.h ?? h}&window=${q.w ?? window}`;
   const res = await api<Performance>(`/api/v1/forecasts/performance?window=${window}&horizon=${h}`);
   if (!res.ok) return <Notice>{res.error}</Notice>;
-  const { primary, recent } = res.data;
-  const only = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([v]) => horizonOf(v) === h && !v.endsWith("-v1")));
+  const { primary, recent, recent_model } = res.data;
+  const current = primary.slice(primary.lastIndexOf("-"));  // "-v4": older versions' records stay in the database, not here
+  const only = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([v]) => horizonOf(v) === h && v.endsWith(current)));
   const live = only(res.data.live), backtest = only(res.data.backtest);
   const bt = backtest[primary];
   const o = bt?.overall;
-  const lv = live[primary]?.overall;
+  // until the shown model has checked days, show the newest older model's real record, labelled
+  const liveModel = live[primary] ? primary : recent_model && res.data.live[recent_model] ? recent_model : null;
+  const lv = liveModel ? res.data.live[liveModel]?.overall : undefined;
+  const older = (v: string | null) => v && v !== primary ? ` (the previous version, ${v.slice(v.lastIndexOf("-") + 1)}, until today's model has checked days)` : "";
   const name = modelName(primary);
 
   return (
-    <div className="space-y-4">
-      <nav className="flex w-fit rounded-md border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
-        {(["oc", "1d"] as Horizon[]).map((k) => (
+    <div className="space-y-10">
+      <nav className="flex w-fit rounded-xl border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
+        {HORIZONS.map((k) => (
           <Link key={k} href={link({ h: k })} aria-current={k === h ? "page" : undefined}
             className={`rounded px-3 py-1.5 ${k === h ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"}`}>
             {HORIZON[k].short}
@@ -90,6 +94,8 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
         </div>
       )}
 
+      {bt?.by_year && <Years model={bt.by_year} base={Object.entries(backtest).find(([v]) => v.startsWith("base_rate"))?.[1].by_year} name={name} />}
+
       <Panel title="How it works">
         <ol className="grid gap-3 p-3 sm:grid-cols-3">
           {[
@@ -119,9 +125,13 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
         }
       >
         {!lv ? (
-          <p className="px-3 py-4 text-muted">No forecasts have been checked in the last {window} days yet. The record builds up day by day.</p>
+          <p className="px-3 py-4 text-muted">
+            Nothing checked yet for this model: it was released after the last US trading day. Its first predictions are checked
+            after the next US close (2:45 AM Nepal time; 1:45 AM in US summer), then every trading day.
+          </p>
         ) : (
           <div className="space-y-2 px-3 py-3">
+            {older(liveModel) && <p className="text-sm text-accent">Showing the {modelName(liveModel!)}{older(liveModel)}.</p>}
             <p>
               Right <strong>{of100(lv.accuracy)}</strong> times, against <strong>{of100(lv.naive_accuracy)}</strong> for a simple guess,
               over {lv.n.toLocaleString()} checked forecasts.
@@ -138,7 +148,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
 
       <Panel title="Recent forecasts, checked">
         {recent.length === 0 ? (
-          <p className="px-3 py-4 text-muted">None checked yet.</p>
+          <p className="px-3 py-4 text-muted">None checked yet. The first ones appear here after the next US close.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -161,7 +171,9 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
                 ))}
               </tbody>
             </table>
-            <p className="border-t border-line px-3 py-2 text-xs text-muted">The latest checked day, biggest moves first, from the {name}: the model with the best long-test record.</p>
+            <p className="border-t border-line px-3 py-2 text-xs text-muted">
+              The latest checked day, biggest moves first, from the {recent_model ? modelName(recent_model) : name}{older(recent_model)}.
+            </p>
           </div>
         )}
       </Panel>
@@ -199,6 +211,46 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
       </details>
       <p className="text-xs text-muted">{res.data.disclaimer}</p>
     </div>
+  );
+}
+
+const HARD: Record<string, string> = { "2020": "COVID crash", "2022": "bear market", "2008": "financial crisis", "2018": "late-year sell-off" };
+
+/** The past test one year at a time, so bad years (2020's crash, 2022's bear market) can't hide inside the average. */
+function Years({ model, base, name }: { model: NonNullable<Evaluation["by_year"]>; base?: Evaluation["by_year"]; name: string }) {
+  const years = Object.keys(model).sort();
+  return (
+    <Panel title="Year by year, in the past test">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted">
+            <tr className="border-b border-line">
+              {["Year", name, "Simple guess", "Difference", "Forecasts"].map((t, i) => (
+                <th key={t} scope="col" className={`px-3 py-2 font-normal ${i ? "text-right" : "text-left"}`}>{t}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="num">
+            {years.map((y) => {
+              const m = model[y], b = base?.[y];
+              const d = b ? (m.accuracy - b.accuracy) * 100 : null;
+              return (
+                <tr key={y} className={`border-b border-line/60 last:border-0 ${HARD[y] ? "bg-down/5" : ""}`}>
+                  <td className="px-3 py-1.5">{y}{HARD[y] && <span className="ml-2 text-xs text-muted">{HARD[y]}</span>}</td>
+                  <td className="px-3 py-1.5 text-right">{p(m.accuracy)}</td>
+                  <td className="px-3 py-1.5 text-right">{p(b?.accuracy)}</td>
+                  <td className={`px-3 py-1.5 text-right ${d == null ? "" : d > 0 ? "text-up" : "text-down"}`}>{d == null ? "—" : `${d > 0 ? "+" : ""}${d.toFixed(1)} pts`}</td>
+                  <td className="px-3 py-1.5 text-right text-muted">{m.n.toLocaleString()}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">
+        Each year was predicted by a model trained only on earlier years. A model that only works in calm years shows it here.
+      </p>
+    </Panel>
   );
 }
 

@@ -3,21 +3,21 @@
 import numpy as np
 import pandas as pd
 
-from app.forecasting.dataset import HORIZONS
+from app.forecasting.dataset import HORIZONS, SESSIONS
 from app.forecasting.models import Forecaster
 
 Z90 = 1.645  # two-sided 90% interval
 
 
-def price_range(close: pd.Series | float, volatility_20d: pd.Series | float):
-    """90% interval for the next close from recent volatility, assuming zero drift and normal log returns."""
-    half = Z90 * np.asarray(volatility_20d) / 100 / np.sqrt(252)
+def price_range(close: pd.Series | float, volatility_20d: pd.Series | float, sessions: int = 1):
+    """90% interval for the close `sessions` ahead from recent volatility, assuming zero drift and normal log returns."""
+    half = Z90 * np.asarray(volatility_20d) / 100 * np.sqrt(sessions / 252)
     return np.asarray(close) * np.exp(-half), np.asarray(close) * np.exp(half)
 
 
-def move_range(volatility: pd.Series | float):
+def move_range(volatility: pd.Series | float, sessions: int = 1):
     """The same 90% interval as a % move: (low %, high %)."""
-    low, high = price_range(1.0, volatility)
+    low, high = price_range(1.0, volatility, sessions)
     return (low - 1) * 100, (high - 1) * 100
 
 
@@ -27,25 +27,27 @@ def walk_forward(data: pd.DataFrame, name: str, min_train_sessions: int = 504, s
 
     Leakage check: training rows end at the session BEFORE the first test date. The last training row's
     label (its next-session return) is known at the close of that first test date, which is when the
-    first test forecast is made. For horizons longer than one session an embargo gap would be needed.
+    first test forecast is made. Longer horizons (5d) leave a gap: a training row's label must be known by then,
+    so training ends `sessions - 1` sessions earlier still.
     Output columns target_up / target_return are the chosen horizon's.
     """
     up, ret, vol = HORIZONS[horizon]
+    gap = SESSIONS[horizon] - 1
     data = data.dropna(subset=[up]).sort_values(["date", "symbol"])
     data = data.assign(target_up=data[up], target_return=data[ret])
     dates = np.sort(data["date"].unique())
     out = []
     for i in range(min_train_sessions, len(dates), step):
-        train = data[data["date"] < dates[i]]
+        train = data[data["date"] < dates[i - gap]]
         if max_train_rows and len(train) > max_train_rows:  # same seed each block: repeatable
             train = train.sample(max_train_rows, random_state=i)
         test = data[data["date"].isin(dates[i:i + step])]
-        model = Forecaster(name, features).fit(train, train["target_up"])
+        model = Forecaster(name, features, SESSIONS[horizon]).fit(train, train["target_up"])
         out.append(test.assign(p_up=model.predict(test), train_end=train["date"].max(), train_rows=len(train)))
     if not out:
         return pd.DataFrame()
     preds = pd.concat(out, ignore_index=True)
-    low, high = move_range(preds[vol])
+    low, high = move_range(preds[vol], SESSIONS[horizon])
     return preds.assign(in_range=(preds["target_return"] >= low) & (preds["target_return"] <= high))
 
 
@@ -101,6 +103,9 @@ def evaluate(preds: pd.DataFrame, baseline_brier: float | None = None) -> dict:
         regimes["volatility"] = by(np.where(preds["volatility_20d"] > med, "high volatility", "low volatility"))
     if "mkt_dist_sma_50" in preds and preds["mkt_dist_sma_50"].notna().any():
         regimes["market_trend"] = by(np.where(preds["mkt_dist_sma_50"] >= 0, "index above SMA 50", "index below SMA 50"))
+    if "vix" in preds and "mkt_dist_sma_200" in preds and preds["vix"].notna().any():
+        regimes["capital_preservation"] = by(np.where(capital_preservation(preds["vix"], preds["mkt_dist_sma_200"]),
+                                                      "on", "off"))
 
     return {
         "overall": overall,
@@ -108,7 +113,13 @@ def evaluate(preds: pd.DataFrame, baseline_brier: float | None = None) -> dict:
         "by_symbol": by(preds["symbol"]) if "symbol" in preds else {},
         "by_sector": by(preds["sector"]) if "sector" in preds else {},
         "by_regime": regimes,
+        "by_year": by(pd.to_datetime(preds["date"]).dt.year) if "date" in preds else {},
     }
+
+
+def capital_preservation(vix, mkt_dist_sma_200):
+    """The careful-mode rule: fear index above 30, or the S&P 500 below its 200-day average (a bear-market sign)."""
+    return (np.asarray(vix, dtype=float) > 30) | (np.asarray(mkt_dist_sma_200, dtype=float) < 0)
 
 
 def verdict(overall: dict | None) -> dict:

@@ -32,12 +32,14 @@ FACTORS = [
      "history to test."),
     ("Analyst ratings and price targets", "cannot", "These come from paid data services."),
     ("Investor sentiment and market psychology", "in_model", "Measured from prices: momentum (RSI), short-term "
-     "trend (MACD) and how unusual the last move was. A fear index (VIX) could be added for free."),
-    ("Industry and sector trends", "can_add", "How the stock's whole industry moved. We have each company's "
-     "industry, so this can be added."),
+     "trend (MACD) and how unusual the last move was. Tested in Dec 2026 and left out because they lowered the "
+     "hit rate of strong calls: Bollinger Bands, Stochastic and the VIX fear index."),
+    ("Industry and sector trends", "removed", "Tested in Dec 2026: how the other companies in the stock's "
+     "industry moved over the last day and week. It lowered the hit rate of strong calls, so it is not used."),
     ("Competitor performance", "can_add", "How rival companies in the same industry moved. Can be added from "
      "prices we already store."),
-    ("Interest rates", "can_add", "The 10-year US Treasury yield is free from the same price source."),
+    ("Interest rates", "removed", "Tested in Dec 2026: the 10-year Treasury yield, its 20-day change and the "
+     "yield curve. They made forecasts worse, so they are not used."),
     ("Inflation", "can_add", "Monthly, from the free FRED service (needs a free account). Changes slowly, so it "
      "rarely moves a one-day forecast."),
     ("Gross Domestic Product (GDP) growth", "can_add", "Quarterly, from FRED. Too slow to move a one-day forecast "

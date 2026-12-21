@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.db import get_session
-from app.forecasting.dataset import FEATURE_COLUMNS, FUND, GROUPS, WARMUP, symbol_features
+from app.forecasting.dataset import FEATURE_COLUMNS, FUND, GROUPS, MARKET_COLUMNS, WARMUP, symbol_features
 from app.forecasting.evaluation import evaluate, verdict, walk_forward
 from app.forecasting.service import (factor_study, latest_factor_study, live_performance, predict_next, recent_checks,
                                     run_backtest, score_predictions, stock_forecast)
@@ -44,8 +44,8 @@ def bars(closes, sessions=SESSIONS):
 
 def dataset(closes, symbol="TEST"):
     f = symbol_features(bars(closes)).iloc[WARMUP:]
-    return f.assign(symbol=symbol, sector="Test", mkt_ret_1d=np.nan, mkt_ret_5d=np.nan, mkt_dist_sma_50=np.nan,
-                    **{k: np.nan for k in FUND})
+    return f.assign(symbol=symbol, sector="Test", sector_ret_1d=np.nan, sector_ret_5d=np.nan,
+                    **{k: np.nan for k in [*MARKET_COLUMNS, *FUND]})
 
 
 # ---- leakage guards ----
@@ -154,12 +154,12 @@ def stored(db):
 def test_predict_score_and_track(stored):
     db, provider = stored
     preds = predict_next(db, AFTER_CLOSE)
-    assert len(preds) == 12  # 2 symbols x 3 models x 2 forecast types
-    p = next(p for p in preds if p.model_version == "lightgbm-v3")
+    assert len(preds) == 30  # 2 symbols x 5 models x 3 forecast types
+    p = next(p for p in preds if p.model_version == "lightgbm-v4")
     assert (p.as_of_session, p.target_session) == (date(2025, 6, 30), date(2025, 7, 1))
     assert p.range_low < p.last_close < p.range_high and 0 < p.p_up < 1
     assert set(p.inputs["features"]) == set(FEATURE_COLUMNS) and p.inputs["contributions"]
-    oc = next(p for p in preds if p.model_version == "lightgbm-oc-v3")
+    oc = next(p for p in preds if p.model_version == "lightgbm-oc-v4")
     assert oc.horizon == "oc" and oc.range_low < 0 < oc.range_high  # % move from the open
     assert predict_next(db, AFTER_CLOSE) == []  # append-only: no duplicates
 
@@ -170,43 +170,53 @@ def test_predict_score_and_track(stored):
     nxt = get_calendar("XNYS").sessions_in_range("2020-01-02", "2025-07-01")
     provider.data["AAA"] = make_rows(**with_opens(random_walk(len(nxt))), sessions=[s.date() for s in nxt])
     ingest_symbol(db, provider, "AAA", now=datetime(2025, 7, 2, tzinfo=timezone.utc))
-    assert score_predictions(db) == 6
-    assert db.scalar(select(func.count()).select_from(PredictionOutcome)) == 6
+    assert score_predictions(db) == 10  # 5 models x (1d, oc); swing forecasts wait for their 5th session
+    assert db.scalar(select(func.count()).select_from(PredictionOutcome)) == 10
     bar = provider.data["AAA"][-1]
-    aaa_oc = db.scalars(select(PredictionOutcome).join(Prediction).where(Prediction.model_version == "lightgbm-oc-v3")).one()
+    aaa_oc = db.scalars(select(PredictionOutcome).join(Prediction).where(Prediction.model_version == "lightgbm-oc-v4")).one()
     assert aaa_oc.actual_return_pct == pytest.approx((float(bar["close"]) / float(bar["open"]) - 1) * 100, abs=1e-4)
 
     perf = live_performance(db, datetime(2025, 7, 2, tzinfo=timezone.utc), 30)
-    assert perf["lightgbm-v3"]["overall"]["n"] == 1 and perf["lightgbm-oc-v3"]["overall"]["n"] == 1
-    assert perf["lightgbm-v3"]["verdict"]["reliable"] is False  # one forecast proves nothing
+    assert perf["lightgbm-v4"]["overall"]["n"] == 1 and perf["lightgbm-oc-v4"]["overall"]["n"] == 1
+    assert perf["lightgbm-v4"]["verdict"]["reliable"] is False  # one forecast proves nothing
 
-    checks = recent_checks(db, "lightgbm-v3")
+    checks = recent_checks(db, "lightgbm-v4")
     assert len(checks) == 1 and checks[0]["symbol"] == "AAA"
     assert checks[0]["right"] == ((checks[0]["said"] == "up") == checks[0]["went_up"])
 
     f = stock_forecast(db, "AAA", datetime(2025, 7, 2, tzinfo=timezone.utc))
-    assert len(f["forecasts"]) == 6 and all(x["outcome"] for x in f["forecasts"])
+    assert len(f["forecasts"]) == 15 and [x["horizon"] for x in f["forecasts"]][::5] == ["oc", "1d", "5d"]
+    assert all(bool(x["outcome"]) == (x["horizon"] != "5d") for x in f["forecasts"])  # swing: checked 5 sessions on
+    swing = next(x for x in f["forecasts"] if x["horizon"] == "5d")
+    assert swing["target_session"] == date(2025, 7, 8)  # 5 NYSE sessions after 30 June (4 July is a holiday)
+    assert next(x for x in f["forecasts"] if x["model_version"] == "ensemble-v4")["weights"]
     assert f["forecasts"][0]["horizon"] == "oc" and f["forecasts"][0]["range_90"]["unit"] == "pct_from_open"
     assert f["forecasts"][0]["positive_factors"] or f["forecasts"][0]["negative_factors"]
     c = f["company"]  # synthetic symbol: no SEC facts, so no size; the daily move comes from its prices
     assert c["market_cap"] is None and c["daily_move_pct"] > 0 and c["risk"] in {"Calm", "Normal", "Wild"}
 
     from app.forecasting.service import last_results
-    r = last_results(db, "US", "lightgbm-oc-v3")
+    r = last_results(db, "US", "lightgbm-oc-v4")
     assert r["session"] == date(2025, 7, 1) and r["n"] == 1 and len(r["rose"]) == len(r["fell"]) == 1
     assert r["right"] == int((r["rose"][0]["p_up"] >= 0.5) == r["rose"][0]["went_up"])
-    assert last_results(db, "US", "logistic-oc-v3")["n"] == 1 and last_results(db, "US", "nope-v9") is None
+    assert last_results(db, "US", "logistic-oc-v4")["n"] == 1 and last_results(db, "US", "nope-v9") is None
 
 
 def test_backtest_and_api(stored):
     db, _ = stored
     results = run_backtest(db)
-    assert set(results) == {f"{m}{h}-v3" for m in ("base_rate", "logistic", "lightgbm") for h in ("", "-oc")}
-    assert db.scalar(select(func.count()).select_from(ModelRun)) == 6
-    assert results["base_rate-oc-v3"]["overall"]["brier_skill_vs_base_rate"] == 0.0
-    assert set(results["lightgbm-v3"]["by_symbol"]) == {"AAA", "SPY"}
-    assert "market_trend" in results["lightgbm-v3"]["by_regime"]
-    assert results["logistic-oc-v3"]["config"]["target"] == "next-session close > next-session open"
+    assert set(results) == {f"{m}{h}-v4" for m in ("base_rate", "logistic", "lightgbm", "random_forest", "ensemble")
+                            for h in ("", "-oc", "-5d")}
+    assert db.scalar(select(func.count()).select_from(ModelRun)) == 15
+    paper = results["ensemble-oc-v4"]["paper"]
+    assert paper["start_cash"] == 100_000 and paper["max_drawdown_pct"] <= 0 and paper["curve"]
+    assert "paper" not in results["ensemble-5d-v4"] and "paper" not in results["base_rate-v4"]
+    assert results["logistic-v4"]["by_year"] and "capital_preservation" not in results["logistic-v4"]["by_regime"]
+    assert results["logistic-5d-v4"]["config"]["target"] == "close 5 sessions later > this close"
+    assert results["base_rate-oc-v4"]["overall"]["brier_skill_vs_base_rate"] == 0.0
+    assert set(results["lightgbm-v4"]["by_symbol"]) == {"AAA", "SPY"}
+    assert "market_trend" in results["lightgbm-v4"]["by_regime"]
+    assert results["logistic-oc-v4"]["config"]["target"] == "next-session close > next-session open"
 
     app.dependency_overrides[get_session] = lambda: db
     try:
@@ -216,7 +226,7 @@ def test_backtest_and_api(stored):
         assert perf["primary"] in results and perf["recent"] == []
         assert client.get("/api/v1/forecasts/performance", params={"window": 5}).status_code == 422
         body = client.get("/api/v1/stocks/AAA/forecast").json()
-        assert body["forecasts"] == [] and body["backtest"]["lightgbm-v3"]["this_symbol"]["n"] > 0
+        assert body["forecasts"] == [] and body["backtest"]["lightgbm-v4"]["this_symbol"]["n"] > 0
     finally:
         app.dependency_overrides.clear()
 
@@ -224,14 +234,14 @@ def test_backtest_and_api(stored):
 def test_factor_study(stored):
     db, _ = stored
     study = factor_study(db)
-    assert set(study["horizons"]) == {"1d", "oc"}
+    assert set(study["horizons"]) == {"1d", "oc", "5d"}
     one = study["horizons"]["1d"]
     assert set(one) == {"all", *GROUPS}
     for g in GROUPS:
         assert one[g]["result"] in ("helped", "hurt", "no clear effect") and one[g]["se"] >= 0
     # on synthetic random walks no group should clearly help
     assert all(one[g]["result"] != "helped" for g in GROUPS)
-    assert latest_factor_study(db)["model"] == "logistic-v3"
+    assert latest_factor_study(db)["model"] == "logistic-v4"
     assert run_backtest  # factor-study rows never count as a backtest model
 
 
@@ -242,13 +252,13 @@ def test_predictions_and_factors_api(stored):
     try:
         client = TestClient(app)
         body = client.get("/api/v1/predictions").json()
-        assert body["horizon"] == "oc" and body["model"].endswith("-oc-v3") and len(body["items"]) == 2
+        assert body["horizon"] == "oc" and body["model"].endswith("-oc-v4") and len(body["items"]) == 2
         assert body["backtest"] is None and body["live_90d"] is None  # untested: null, not {}
         assert body["items"][0]["p_up"] >= body["items"][1]["p_up"]
         it = body["items"][0]
         assert it["move_low_pct"] < 0 < it["move_high_pct"]
         one = client.get("/api/v1/predictions", params={"horizon": "1d"}).json()
-        assert one["model"].endswith("-v3") and "-oc-" not in one["model"]
+        assert one["model"].endswith("-v4") and "-oc-" not in one["model"]
         assert client.get("/api/v1/predictions", params={"horizon": "week"}).status_code == 422
         board = client.get("/api/v1/factors").json()
         assert len(board["factors"]) == 25 and board["study"] is None
@@ -261,8 +271,61 @@ def test_predictions_and_factors_api(stored):
 def test_primary_model_ignores_retired_versions():
     from app.forecasting.service import primary_model
     runs = {"logistic-v1": {"overall": {"brier_skill_vs_base_rate": 0.5}},
-            "logistic-v3": {"overall": {"brier_skill_vs_base_rate": -0.1}},
-            "base_rate-v3": {"overall": {"brier_skill_vs_base_rate": 0.0}},
-            "lightgbm-oc-v3": {"overall": {"brier_skill_vs_base_rate": 0.01}}}
-    assert primary_model(runs, "1d") == "logistic-v3"  # never the base rate, never a retired version
-    assert primary_model(runs, "oc") == "lightgbm-oc-v3"
+            "logistic-v4": {"overall": {"brier_skill_vs_base_rate": -0.1}},
+            "base_rate-v4": {"overall": {"brier_skill_vs_base_rate": 0.0}},
+            "lightgbm-oc-v4": {"overall": {"brier_skill_vs_base_rate": 0.01}}}
+    assert primary_model(runs, "1d") == "logistic-v4"  # never the base rate, never a retired version
+    assert primary_model(runs, "oc") == "lightgbm-oc-v4"
+    runs["logistic-oc-v4"] = {"overall": {"brier_skill_vs_base_rate": -0.01}, "strong": {"n": 5000, "rose": 0.6}}
+    assert primary_model(runs, "oc") == "logistic-oc-v4"  # better strong calls beat a better average score
+
+
+def test_swing_target_is_five_sessions_ahead():
+    f = symbol_features(bars(random_walk()))
+    row = f.iloc[300]
+    assert row["target_5d_return"] == pytest.approx((f["close"].iloc[305] / row["close"] - 1) * 100)
+    assert f["target_5d_up"].iloc[-5:].isna().all()  # the last five rows have no result yet
+
+
+def test_ensemble_weights_and_paper_portfolio():
+    from app.forecasting.models import Forecaster
+    from app.forecasting.service import paper_trades
+    data = pd.concat([dataset(random_walk(seed=s), f"S{s}") for s in range(3)], ignore_index=True)
+    data = data.dropna(subset=["target_up"])
+    model = Forecaster("ensemble").fit(data, data["target_up"])
+    assert set(model.weights) == {"logistic", "lightgbm", "random_forest"}
+    assert sum(model.weights.values()) == pytest.approx(1, abs=1e-3)
+    p = model.predict(data.tail(5))
+    assert ((p > 0) & (p < 1)).all() and len(model.explain(data.tail(2))[0]) == len(FEATURE_COLUMNS)
+
+    day = date(2024, 1, 2)
+    preds = pd.DataFrame({"date": [day] * 3, "symbol": ["A", "B", "C"], "p_up": [0.6, 0.55, 0.4],
+                          "target_return": [1.0, 3.0, -5.0]})
+    out = paper_trades(preds)
+    assert out["final"] == pytest.approx(100_000 * (1 + (2.0 - 0.1) / 100))  # A and B only; C is below 50%
+    assert out["market_final"] == pytest.approx(100_000 * (1 + (-1 / 3 - 0.1) / 100))
+
+
+def test_my_stocks_flag_strong_calls(stored):
+    from app.forecasting.service import STRONG, MyStocksError, add_my_stock, my_stocks, remove_my_stock, strong_record
+    from app.models import User
+    db, _ = stored
+    predict_next(db, AFTER_CLOSE)
+    user = User(email="a@example.test", name="A", password_hash="x")
+    db.add(user)
+    db.commit()
+    add_my_stock(db, user.id, "aaa")
+    add_my_stock(db, user.id, "AAA")  # twice: still one
+    with pytest.raises(MyStocksError):
+        add_my_stock(db, user.id, "ZZZZ")
+    out = my_stocks(db, user.id)
+    [item] = out["items"]
+    assert item["symbol"] == "AAA" and item["p_up"] is not None
+    assert item["alert"] == ("strong_up" if item["p_up"] >= STRONG else "strong_down" if item["p_up"] <= 1 - STRONG else None)
+    remove_my_stock(db, user.id, "AAA")
+    assert my_stocks(db, user.id)["items"] == []
+
+    preds = pd.DataFrame({"date": [1, 1, 2, 3], "p_up": [0.56, 0.4, 0.6, 0.55], "target_up": [1.0, 0.0, 0.0, 1.0],
+                          "target_return": [1.0, -1.0, -2.0, 0.5]})
+    r = strong_record(preds)
+    assert (r["n"], r["days"], r["of_days"], r["rose"]) == (3, 3, 3, 0.6667)

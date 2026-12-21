@@ -16,7 +16,8 @@ from app.models import IngestionRun, Instrument, PriceBar, User, UserSession
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.yahoo import market_provider
 from app.forecasting.factors import factor_board
-from app.forecasting.service import (latest_backtests, latest_factor_study, live_performance, primary_model, recent_checks,
+from app.forecasting.service import (MyStocksError, add_my_stock, latest_backtests, latest_factor_study, live_paper,
+                                     live_performance, my_stocks, primary_model, recent_record, remove_my_stock,
                                      stock_forecast, todays_predictions)
 from app.services.indicators import compute_indicators
 from app.markets import MARKETS, UNSUPPORTED
@@ -342,25 +343,61 @@ def forecast_performance(
     session: Annotated[Session, Depends(get_session)],
     window: Annotated[int, Query(description="days: 7, 30, 90 or 365")] = 30,
     market: MarketCode = "US",
-    horizon: Literal["oc", "1d"] = "1d",
+    horizon: Literal["oc", "1d", "5d"] = "1d",
 ) -> dict:
     """Accuracy tracker: live forecasts scored against real outcomes, plus the latest walk-forward backtests."""
     if window not in (7, 30, 90, 365):  # Literal[int] doesn't coerce query strings, so check explicitly
         raise HTTPException(status_code=422, detail="window must be 7, 30, 90 or 365")
     now, backtest = datetime.now(timezone.utc), latest_backtests(session, market)
     primary = primary_model(backtest, horizon)
+    recent_model, recent = recent_record(session, primary, market)
     return {"market": market, "window_days": window, "horizon": horizon,
             "live": live_performance(session, now, window, market=market),
-            "backtest": backtest, "primary": primary, "recent": recent_checks(session, primary, market),
+            "backtest": backtest, "primary": primary, "recent": recent, "recent_model": recent_model,
             "disclaimer": DISCLAIMER}
 
 
 @app.get("/api/v1/predictions")
-def predictions(session: Annotated[Session, Depends(get_session)], horizon: Literal["oc", "1d"] = "oc",
+def predictions(session: Annotated[Session, Depends(get_session)], horizon: Literal["oc", "1d", "5d"] = "oc",
                 market: MarketCode = "US") -> dict:
     """Today's forecast for every stock from the best model of one type: 'oc' = buy at the open, sell at the
     close; '1d' = from the last close to the next close. Most likely to rise first."""
     return todays_predictions(session, datetime.now(timezone.utc), market, horizon)
+
+
+@app.get("/api/v1/paper")
+def paper(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """The model's pretend $100,000: every trade it would have made on its checked forecasts, and its backtest."""
+    return live_paper(session, market)
+
+
+def signed_in(request: Request):
+    """The signed-in user; personal data always needs one, even with AUTH_REQUIRED off."""
+    user = getattr(request.state, "user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to use MarketMind")
+    return user
+
+
+@app.get("/api/v1/mystocks")
+def get_my_stocks(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """The stocks the user holds, with today's call for each and an alert when it is a strong call."""
+    return my_stocks(session, signed_in(request).id, market)
+
+
+@app.post("/api/v1/mystocks", status_code=204)
+def add_stock(request: Request, session: Annotated[Session, Depends(get_session)],
+              symbol: Annotated[str, Body(embed=True, pattern=r"^[A-Za-z0-9.\-]{1,10}$")]) -> None:
+    try:
+        add_my_stock(session, signed_in(request).id, symbol)
+    except MyStocksError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.delete("/api/v1/mystocks/{symbol}", status_code=204)
+def remove_stock(request: Request, session: Annotated[Session, Depends(get_session)],
+                 symbol: Annotated[str, Path(pattern=r"^[A-Za-z0-9.\-]{1,10}$")]) -> None:
+    remove_my_stock(session, signed_in(request).id, symbol)
 
 
 @app.get("/api/v1/factors")

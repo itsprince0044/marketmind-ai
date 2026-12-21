@@ -21,6 +21,13 @@ const SECTIONS: [string, [string, string][]][] = [
   ["Our predictions", [
     ["Open → close", "Buy when the market opens, sell before it closes, the same day. The prediction is whether the closing price will be above the opening price."],
     ["Close → next close", "From today's closing price to the next trading day's closing price, holding overnight."],
+    ["Swing (5 days)", "From today's closing price to the closing price 5 trading days later, about a week. It has its own track record, kept apart from the one-day ones."],
+    ["Team vote (ensemble)", "Several models' chances mixed into one. Each gets more say if it beat the simple guess over the last quarter; if none did, they count equally."],
+    ["Random forest", "Hundreds of simple decision trees that vote. Used as a check: if the fancier AI can't beat it, the AI is probably memorising noise."],
+    ["Models disagree", "When one model leans up and another leans down. We show it openly: it means the signal is weak."],
+    ["Market mood (regime)", "Whether the whole market is rising (bull), falling (bear) or going sideways, and whether it is bumpy or calm. The same signal can mean different things in each."],
+    ["Careful mode", "On when the S&P 500 is below its 200-day average or the VIX is above 30. We show how often the model was right on such days in the past."],
+    ["Paper portfolio", "Pretend money that follows the model's own picks every day, with costs, to show its record in dollars."],
     ["Chance it rises", "How often, in the model's experience, days like this ended higher. 55% means \"slightly more often up than down\", not \"it will go up\"."],
     ["A normal day (±%)", "How much the price usually moves in one day, up or down, based on the last 20 days. ±2% means $1,000 usually ends between about $980 and $1,020."],
     ["Calm / Normal / Wild", "Our risk label from that daily move: under 1.3% a day is calm, 1.3 to 2.5% normal, more than 2.5% wild."],
@@ -39,6 +46,7 @@ const SECTIONS: [string, [string, string][]][] = [
     ["Volatility", "How much the price usually swings. 20% a year is calm for a stock; 50% is bumpy."],
     ["52-week high / low", "The highest and lowest closing price in the past year."],
     ["Gap", "When a stock opens well above or below the previous close, usually after overnight news."],
+    ["VIX (fear index)", "How big a move traders expect in the S&P 500 over the next month, from option prices. Under 20 is calm; above 30 is fear."],
   ]],
   ["Company numbers (from SEC filings)", [
     ["SEC filings", "Reports US companies must send the regulator: 10-Q every quarter, 10-K every year, 8-K for big events."],
@@ -47,6 +55,8 @@ const SECTIONS: [string, [string, string][]][] = [
     ["Profit margin", "Profit as a share of sales. 20% means 20 cents of profit for every dollar of sales."],
     ["Earnings surprise", "How much the latest quarterly profit beat or missed the same quarter a year before, compared with how much it usually varies."],
     ["P/E ratio", "Share price divided by profit per share: how many years of today's profit you pay for."],
+    ["P/B and price / sales", "Share price compared with what the company owns minus what it owes (book value), or with its yearly sales."],
+    ["Cash flow yield", "Yearly cash from the business as a share of the company's market value. Harder to dress up than profit."],
     ["Debt / equity", "Money the company owes vs the part owned outright. More owned outright usually means safer."],
     ["Dividend", "Cash a company pays its shareholders, usually every quarter."],
     ["Share buyback", "The company buying its own shares back. Fewer shares means each remaining one owns more."],
@@ -57,14 +67,18 @@ const SECTIONS: [string, [string, string][]][] = [
     ["Day trading", "Buying and selling within the same day. Most people who day trade lose money, especially after fees."],
     ["Fees and spread", "Brokers charge fees, and you buy a little above and sell a little below the quoted price. Small daily moves can be eaten up by these costs."],
     ["Diversification", "Spreading money across many stocks so one bad day hurts less."],
+    ["Stop-loss", "An order that sells automatically if the price falls to a set level, to cap a loss. Set inside the normal daily range, ordinary noise triggers it."],
+    ["Take-profit", "An order that sells automatically when the price rises to a set level."],
+    ["Kelly criterion", "A formula for how much of your money to risk on a bet, from how often it wins. With a 51% win rate on even bets it says about 2%; after costs, close to nothing."],
+    ["Drawdown", "How far a portfolio has fallen from its highest value. The worst one ever is the max drawdown."],
   ]],
 ];
 
 export default function TermsPage() {
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-4xl space-y-10 pb-10 pt-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Stock market words, explained</h1>
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Stock market words, explained</h1>
       </div>
       <MindSays>
         <p>New to the stock market? Start here. These are all the words I use, each explained in a sentence or two, with no jargon.</p>

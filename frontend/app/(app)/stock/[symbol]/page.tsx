@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { MindSays, moodOfChance } from "@/components/Mind";
+import { moodOfChance } from "@/components/Mind";
+import { MindDock } from "@/components/MindDock";
 import PriceChart from "@/components/PriceChart";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Company, type Daily, type FactorBoard, type Forecast, type Horizon, type StockForecast } from "@/lib/api";
 import { compact, exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
-import { HORIZON, horizonOf, modelIdea, modelName, onThousand, share } from "@/lib/models";
+import { HORIZON, HORIZONS, asHorizon, horizonOf, modelIdea, modelName, onThousand, share } from "@/lib/models";
+import { reason } from "@/lib/reasons";
 
 export default function StockPage({ params, searchParams }: PageProps<"/stock/[symbol]">) {
   return (
@@ -17,7 +19,7 @@ export default function StockPage({ params, searchParams }: PageProps<"/stock/[s
 
 async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">, "params" | "searchParams">) {
   const symbol = (await params).symbol.toUpperCase();
-  const h: Horizon = (await searchParams).h === "1d" ? "1d" : "oc";
+  const h = asHorizon((await searchParams).h);
   const enc = encodeURIComponent(symbol);
   const [daily, fc, board] = await Promise.all([
     api<Daily>(`/api/v1/stocks/${enc}/daily?outputsize=252&market=US`),
@@ -38,10 +40,10 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
   const main = mine.find((x) => x.is_primary) ?? mine[0];
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-4xl space-y-10 pb-10 pt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{f?.name || meta.symbol} <span className="text-muted">({meta.symbol})</span></h1>
+          <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{f?.name || meta.symbol} <span className="text-muted">({meta.symbol})</span></h1>
           {l && (
             <p className="text-sm text-muted">
               Last close <span className="num text-ink">{num(l.close)}</span>{" "}
@@ -49,9 +51,9 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
             </p>
           )}
         </div>
-        <nav className="flex rounded-md border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
-          {(["oc", "1d"] as Horizon[]).map((k) => (
-            <Link key={k} href={`/stock/${meta.symbol}${k === "oc" ? "" : "?h=1d"}`} aria-current={k === h ? "page" : undefined}
+        <nav className="flex rounded-xl border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
+          {HORIZONS.map((k) => (
+            <Link key={k} href={`/stock/${meta.symbol}${k === "oc" ? "" : `?h=${k}`}`} aria-current={k === h ? "page" : undefined}
               className={`rounded px-3 py-1.5 ${k === h ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"}`}>
               {HORIZON[k].short}
             </Link>
@@ -59,16 +61,28 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </nav>
       </div>
 
-      {f && <About c={f.company} symbol={meta.symbol} earnings={f.upcoming_events.find((e) => e.kind === "earnings")?.date} />}
-
       {!f ? <Notice>{fc.ok ? "" : fc.error}</Notice> : !main ? (
         <Notice kind="info">No {HORIZON[h].long.toLowerCase()} prediction stored for {meta.symbol} yet. Predictions are made every night after the US close.</Notice>
       ) : (
         <>
-          <Explain f={main} data={f} h={h} />
           <Verdict f={main} data={f} h={h} />
-          <Why f={main} board={board.ok ? board.data : null} labels={f.feature_labels} />
-          <AllModels forecasts={mine} data={f} />
+          <Reasons f={main} />
+        </>
+      )}
+
+      {f && <About c={f.company} symbol={meta.symbol} earnings={f.upcoming_events.find((e) => e.kind === "earnings")?.date} />}
+
+      {f && main && (
+        <>
+          <Risk f={main} data={f} h={h} />
+          <details className="rounded-xl border border-line bg-panel">
+            <summary className="cursor-pointer select-none px-3 py-2 text-sm text-muted hover:text-ink">For experts: every model and every number behind this call</summary>
+            <div className="space-y-4 border-t border-line p-3">
+              <AllModels forecasts={mine} data={f} />
+              <Why f={main} board={board.ok ? board.data : null} labels={f.feature_labels} />
+            </div>
+          </details>
+          <MindDock mood={moodOfChance(main.p_up)}><Explain f={main} data={f} h={h} /></MindDock>
         </>
       )}
 
@@ -97,6 +111,9 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
 const rangeOf = (f: Forecast) => f.range_90.unit === "pct_from_open"
   ? [f.range_90.low, f.range_90.high]
   : [(f.range_90.low / f.last_close - 1) * 100, (f.range_90.high / f.last_close - 1) * 100];
+
+const ENDS: Record<Horizon, string> = { oc: "above the price it opens at", "1d": "above its last closing price", "5d": "above its last closing price 5 trading days from now" };
+const HELD: Record<Horizon, string> = { oc: "from the open to the close", "1d": "for one day", "5d": "for 5 trading days" };
 
 const leanWord = (p: number) => {
   const s = Math.abs(p - 0.5);
@@ -130,10 +147,10 @@ function Explain({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
   const earnings = data.upcoming_events.find((e) => e.kind === "earnings" && e.date <= f.target_session);
   const past = pastLikeThis(f, data);
   return (
-    <MindSays mood={moodOfChance(f.p_up)}>
+    <>
       <p>
         For <b>{sessionDate(f.target_session)}</b>, I give {who} a <b>{share(f.p_up, 0)}</b> chance of ending{" "}
-        {h === "oc" ? "above the price it opens at" : "above its last closing price"}. That&apos;s {leanWord(f.p_up)}
+        {ENDS[h]}. That&apos;s {leanWord(f.p_up)}
         {Math.abs(f.p_up - 0.5) >= 0.02 && <> towards {up ? "up" : "down"}</>}. In market words, I&apos;m {marketWord(f.p_up)}.
       </p>
       {past && (
@@ -143,7 +160,7 @@ function Explain({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
         </p>
       )}
       <p>
-        If you had a pretend $1,000 in it {h === "oc" ? "from the open to the close" : "for one day"}, on 9 days out of 10
+        If you had a pretend $1,000 in it {HELD[h]}, 9 times out of 10
         you&apos;d end somewhere between <b>{onThousand(lo)}</b> and <b>{onThousand(hi)}</b>.
       </p>
       {pro && (
@@ -158,7 +175,32 @@ function Explain({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
           ? <>In testing I was right {share(bt.overall.accuracy)} of the time, about the same as a simple guess. Treat this as a lesson, not a tip.</>
           : "This is a guess from a model, not advice to buy or sell."}
       </p>
-    </MindSays>
+    </>
+  );
+}
+
+/** The 3 strongest reasons for the call in market words, and the strongest one against it. */
+function Reasons({ f }: { f: Forecast }) {
+  const up = f.p_up >= 0.5;
+  const pro = up ? f.positive_factors : f.negative_factors;
+  const con = (up ? f.negative_factors : f.positive_factors)[0];
+  if (!pro.length) return null;
+  return (
+    <Panel title={up ? "Why I think it rises" : "Why I think it falls"}>
+      <ol className="space-y-2 p-3">
+        {pro.slice(0, 3).map((x, i) => (
+          <li key={x.feature} className="flex gap-3">
+            <span className={`num flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs ${up ? "bg-up/15 text-up" : "bg-down/15 text-down"}`}>{i + 1}</span>
+            <span>{reason(x)}</span>
+          </li>
+        ))}
+      </ol>
+      {con && (
+        <p className="border-t border-line px-3 py-2 text-sm">
+          <span className="text-muted">What could go wrong: </span>{reason(con)}.
+        </p>
+      )}
+    </Panel>
   );
 }
 
@@ -170,25 +212,25 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
   const bt = data.backtest[f.model_version];
   const mine = bt?.this_symbol;
   return (
-    <section className="rounded-md border border-line bg-panel p-4">
+    <section className="rounded-xl border border-line bg-panel p-4">
       <p className="text-xs uppercase tracking-wide text-muted">{HORIZON[h].long} · {sessionDate(f.target_session)}</p>
       <div className="mt-2 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <p className={`num text-5xl font-semibold ${strength < 0.02 ? "text-muted" : up ? "text-up" : "text-down"}`}>{share(f.p_up, 0)}</p>
         <p className="text-lg">
-          chance it ends {h === "oc" ? "above its opening price" : "above today's close"}
+          chance it ends {ENDS[h]}
           <span className="block text-sm text-muted">That is {word}{strength >= 0.02 ? ` towards ${up ? "up" : "down"}` : ""}.</span>
         </p>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <Box label="On a pretend $1,000" value={`${onThousand(lo)} to ${onThousand(hi)}`}
-          note={`Where the money would likely end (9 days in 10), ${h === "oc" ? "bought at the open, sold at the close" : "held one day"}, before fees and the buy/sell price gap.`} />
-        <Box label="This model in testing" value={bt?.overall ? `${share(bt.overall.accuracy)} right` : "not tested"}
+          note={`Where the money would likely end (9 times in 10), ${HELD[h]}, before fees and the buy/sell price gap.`} />
+        <Box label="My calls in testing" value={bt?.overall ? `${share(bt.overall.accuracy)} right` : "not tested"}
           note={bt?.overall ? `A simple guess was right ${share(bt.overall.naive_accuracy)}. ${bt.verdict.reliable ? "It beat the guess." : "It did not beat the guess."}` : "No backtest yet."} />
         <Box label={`On ${data.symbol} itself`} value={mine ? `${share(mine.accuracy)} right` : "—"}
           note={mine ? `Out of ${mine.n.toLocaleString()} past test days.` : "Not enough test days for this stock."} />
       </div>
       <p className="mt-3 text-xs text-muted">
-        Made {exchangeTime(f.made_at, data.exchange_timezone)} from data up to {sessionDate(f.as_of_session)} · model: {modelName(f.model_version)}.
+        Made {exchangeTime(f.made_at, data.exchange_timezone)} from data up to {sessionDate(f.as_of_session)}.
         {" "}This is not a buy or sell instruction: it is what a model that is often wrong thinks.
       </p>
     </section>
@@ -215,6 +257,58 @@ function About({ c, symbol, earnings }: { c: Company; symbol: string; earnings?:
         <Box text label="Next earnings report" value={earnings ? sessionDate(earnings) : "None in 2 weeks"}
           note={earnings ? "Prices often jump much more than normal on this day." : "No company results due soon, so fewer surprise jumps."} />
       </div>
+      {c.valuation && <PriceTags v={c.valuation} />}
+    </Panel>
+  );
+}
+
+/** Price ratios from SEC filings: facts that say how much the market pays for the company, not a forecast. */
+function PriceTags({ v }: { v: NonNullable<Company["valuation"]> }) {
+  const x = (n: number | null, unit = "") => (n == null ? "—" : `${num(n, 1)}${unit}`);
+  const tags: [string, string, string][] = [
+    ["Price / earnings (P/E)", v.losing_money ? "Losing money" : x(v.pe, "×"), v.losing_money ? "It made a loss over the last year, so there is no P/E." : "Dollars paid for each $1 of yearly profit. The S&P 500 is often around 20–25×."],
+    ["Price / sales", x(v.ps, "×"), "Dollars paid for each $1 of yearly sales."],
+    ["Price / book (P/B)", x(v.pb, "×"), "Price vs what the company owns minus what it owes, on paper."],
+    ["Debts vs owned", x(v.debt_to_equity, "×"), "Everything it owes for each $1 the owners have in it. Higher = more borrowed."],
+    ["Cash flow yield", x(v.cash_flow_yield_pct, "%"), "Yearly cash from its business, as a share of its market value."],
+    ["Sales growth", v.revenue_growth_pct == null ? "—" : `${v.revenue_growth_pct >= 0 ? "+" : ""}${num(v.revenue_growth_pct, 1)}%`, "Last 12 months vs the 12 before."],
+  ];
+  return (
+    <div className="border-t border-line">
+      <p className="px-3 pt-3 text-sm font-medium">Price tags, from its SEC filings</p>
+      <div className="grid gap-3 p-3 sm:grid-cols-3 lg:grid-cols-6">
+        {tags.map(([l, val, n]) => <Box key={l} label={l} value={val} note={n} />)}
+      </div>
+      <p className="px-3 pb-3 text-xs text-muted">
+        Facts, not a forecast. We tested profit and debt numbers like these as prediction inputs: they made next-day guesses worse, so the model
+        doesn&apos;t use them. They describe the company, which matters more for holding years than days.
+      </p>
+    </div>
+  );
+}
+
+/** Risk, taught rather than told: what a bad day looks like, where stop-losses usually go, and what Kelly sizing says. */
+function Risk({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon }) {
+  const [lo, hi] = rangeOf(f);
+  const past = pastLikeThis(f, data);
+  const up = f.p_up >= 0.5;
+  const hit = past ? (up ? past.observed_up_rate : 1 - past.observed_up_rate) : null;
+  const kelly = hit == null ? null : 2 * hit - 1;
+  const price = (pctMove: number) => (f.range_90.unit === "price" ? ` (about $${num(f.last_close * (1 + pctMove / 100))})` : "");
+  return (
+    <Panel title="Risk, the honest way (a lesson, not advice)">
+      <div className="grid gap-3 p-3 md:grid-cols-3">
+        <Box text label="A bad case" value={`${pct(lo)}${price(lo)}`}
+          note={`A fall bigger than this, ${HELD[h]}, happens about 1 time in 20. On $1,000 that is ${onThousand(lo)} or worse.`} />
+        <Box text label="Where traders put stop-losses" value={`Beyond ${pct(lo)}`}
+          note={`A stop-loss sells automatically if the price falls to a set level. Inside the normal range (${pct(lo)} to ${pct(hi)}) it gets hit by ordinary noise; traders usually set it outside, and decide the most they can lose before buying.`} />
+        <Box text label="What Kelly sizing says" value={kelly == null ? "—" : kelly <= 0 ? "Bet nothing" : `${share(kelly, 0)} of the pot`}
+          note={hit == null ? "Needs the model's test record." : `The Kelly formula sizes a bet from how often it really wins: 2 × ${share(hit)} − 1. ${kelly != null && kelly < 0.05 ? "Almost no real edge, and trading costs eat the rest: the math says this guess is not worth money." : "Pros use a half or less of this, because the hit rate itself is uncertain."}`} />
+      </div>
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">
+        The hit rate comes from past test days when this model gave a similar chance, assuming wins and losses of similar size. The bad case is the
+        bottom of the 90% range from recent volatility; earnings days and crashes can go far beyond it.
+      </p>
     </Panel>
   );
 }
@@ -245,7 +339,7 @@ function Why({ f, board, labels }: { f: Forecast; board: FactorBoard | null; lab
   const biggest = Math.max(1e-9, ...Object.values(c).map(Math.abs));
   const groups = (board?.factors ?? []).filter((x) => x.inputs.length);
   if (!Object.keys(c).length) {
-    return <Notice kind="info">{modelName(f.model_version)} uses no inputs: it always says the usual share of up days.</Notice>;
+    return <Notice kind="info">{f.model_version.startsWith("base_rate") ? `${modelName(f.model_version)} uses no inputs: it always says the usual share of up days.` : `${modelName(f.model_version)} can't break its guess into reasons.`}</Notice>;
   }
   const total = Object.values(c).reduce((s, v) => s + v, 0);
   const top = Object.keys(c).sort((a, b) => Math.abs(c[b]) - Math.abs(c[a])).slice(0, 5);
@@ -285,16 +379,30 @@ function Why({ f, board, labels }: { f: Forecast; board: FactorBoard | null; lab
       </div>
       </details>
       <p className="border-t border-line px-3 py-2 text-xs text-muted">
-        &ldquo;of 100&rdquo; ranks this company against the other S&amp;P 500 companies the same day (100 = highest). Company numbers come from SEC filings, used only after they were public.{" "}
+        &ldquo;of 100&rdquo; ranks this company against the other S&amp;P 500 companies the same day (100 = highest). The share-count number comes from SEC filings, used only after they were public.{" "}
         <Link href="/factors" className="text-accent hover:underline">Which factors help? →</Link>
       </p>
     </Panel>
   );
 }
 
+const side = (p: number) => (Math.abs(p - 0.5) < 0.02 ? "coin flip" : p > 0.5 ? "up" : "down");
+
+/** Every model's guess side by side, with any disagreement said out loud, and the team vote's weights. */
 function AllModels({ forecasts, data }: { forecasts: Forecast[]; data: StockForecast }) {
+  const real = forecasts.filter((x) => !x.model_version.startsWith("base_rate") && !x.model_version.startsWith("ensemble"));
+  const ups = real.filter((x) => side(x.p_up) === "up").map((x) => modelName(x.model_version));
+  const downs = real.filter((x) => side(x.p_up) === "down").map((x) => modelName(x.model_version));
+  const team = forecasts.find((x) => x.model_version.startsWith("ensemble"));
   return (
     <Panel title="What each model says">
+      <p className={`px-3 pt-3 text-sm ${ups.length && downs.length ? "text-down" : ""}`}>
+        {ups.length && downs.length
+          ? <><b>The models disagree.</b> {ups.join(" and ")} {ups.length > 1 ? "lean" : "leans"} up; {downs.join(" and ")} {downs.length > 1 ? "lean" : "leans"} down. When they split, nobody really knows.</>
+          : ups.length || downs.length
+            ? <>The models that lean all lean the same way ({ups.length ? "up" : "down"}). Agreeing doesn&apos;t make them right: they learn from the same prices.</>
+            : "Every model calls this close to a coin flip."}
+      </p>
       <table className="w-full text-sm">
         <thead className="text-xs text-muted">
           <tr className="border-b border-line">
@@ -312,14 +420,20 @@ function AllModels({ forecasts, data }: { forecasts: Forecast[]; data: StockFore
                   {modelName(x.model_version)}{x.is_primary && <span className="ml-2 rounded bg-accent/15 px-1.5 text-xs text-accent">main</span>}
                   <span className="block text-xs text-muted">{modelIdea(x.model_version)}</span>
                 </td>
-                <td className="num px-3 py-2 text-right">{share(x.p_up)}</td>
+                <td className="num px-3 py-2 text-right">{share(x.p_up)} <span className="text-xs text-muted">{side(x.p_up)}</span></td>
                 <td className="num px-3 py-2 text-right">{bt ? share(bt.accuracy) : "—"}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <p className="border-t border-line px-3 py-2 text-xs text-muted">The main model is the one that did best in testing. When they disagree, nobody really knows.</p>
+      {team?.weights && (
+        <p className="border-t border-line px-3 py-2 text-xs text-muted">
+          Team vote weights today, from how each model did over the last quarter:{" "}
+          {Object.entries(team.weights).map(([k, w]) => `${modelName(`${k}-v`)} ${share(w, 0)}`).join(" · ")}. Equal weights mean none of them beat the simple guess lately.
+        </p>
+      )}
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">The main model is the one that did best in testing.</p>
     </Panel>
   );
 }

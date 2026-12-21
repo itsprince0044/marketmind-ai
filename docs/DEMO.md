@@ -16,12 +16,13 @@ About 10 minutes. Sign in as the **Client demo account** (email and password are
 
 | # | Page | Show | Say |
 |---|------|------|-----|
-| 1 | **Predictions** | The warning box, then "Most likely to rise / fall", the Open → close and Close → next close switch | "Two kinds of prediction: buy at the open and sell at the close, or hold overnight. The pretend $1,000 column shows the likely range, not a promise." |
+| 1 | **Predictions** | Market mood (trend, bumpiness, VIX, careful mode), then "Most likely to rise / fall", the three switches | "Three kinds of prediction: open → close, overnight, and a 5-day swing, each with its own record. Careful mode says when the market itself is risky." |
 | 2 | **A stock** (click the top one) | The big chance, the three boxes, then "Why: every factor the model weighed" | "Every number the model looked at, grouped by the reason prices move, and which way it pushed today." |
-| 3 | same page | "What each model says", the price chart, earnings dates | "Three models. When they disagree, nobody really knows." |
+| 3 | same page | "What each model says" (disagreement), "Risk, the honest way", price tags | "Four models and a team vote. When they disagree, the page says so. Kelly sizing shows the edge is too small to bet on." |
 | 4 | **Factors** | The 25 factors in four groups, and the test results | "We only keep a factor if leaving it out makes predictions worse by more than luck." |
-| 5 | **Track record** | The verdict, real predictions checked day by day | The honesty moment (below). |
-| 6 | **Words** | The glossary | "Every term on the site, in plain words." |
+| 5 | **Track record** | The verdict, year by year (2020 crash, 2022 bear market), real predictions checked day by day | The honesty moment (below). |
+| 6 | **Paper portfolio** | $100,000 following the model's own picks, with costs, every trade listed | "If it worked, the money would grow. Trading costs alone eat about a fifth a year." |
+| 7 | **Words** | The glossary | "Every term on the site, in plain words." |
 
 ## The honesty moment: say it, don't hide it
 

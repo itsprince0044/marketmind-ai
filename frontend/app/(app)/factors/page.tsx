@@ -4,7 +4,7 @@ import { MindSays } from "@/components/Mind";
 import { Notice, Panel } from "@/components/ui";
 import { api, type FactorBoard, type FactorStatus, type FactorTest, type Horizon } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
-import { HORIZON, modelName, share } from "@/lib/models";
+import { HORIZON, HORIZONS, modelName, share } from "@/lib/models";
 
 export const metadata = { title: "What moves a stock: our factors" };
 
@@ -19,9 +19,9 @@ const ORDER: FactorStatus[] = ["in_model", "removed", "no_history", "can_add", "
 
 export default function FactorsPage() {
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-4xl space-y-10 pb-10 pt-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">What moves a stock, and what our model uses</h1>
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">What moves a stock, and what our model uses</h1>
       </div>
       <MindSays>
         <p>
@@ -50,7 +50,7 @@ async function Board() {
     <>
       <div className={`grid gap-3 ${shown.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
         {shown.map((s) => (
-          <div key={s} className="rounded-md border border-line bg-panel p-3">
+          <div key={s} className="rounded-xl border border-line bg-panel p-3">
             <p className="num text-2xl font-semibold">{count(s)}</p>
             <p className="text-sm">{STATUS[s][0]}</p>
             <p className="text-xs text-muted">{STATUS[s][1]}</p>
@@ -91,7 +91,7 @@ async function Board() {
                   )}
                 </div>
                 <div className="space-y-1 text-xs">
-                  {(["oc", "1d"] as Horizon[]).map((h) => f.tested[h] && <Result key={h} h={h} t={f.tested[h]!} />)}
+                  {HORIZONS.map((h) => f.tested[h] && <Result key={h} h={h} t={f.tested[h]!} />)}
                   {s === "in_model" && !Object.keys(f.tested).length && <p className="text-muted">Not tested yet</p>}
                 </div>
               </li>

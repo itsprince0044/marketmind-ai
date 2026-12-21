@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.markets import MARKETS
+from app.markets import MACRO, MARKETS
 from app.models import CorporateEvent, IngestionRun, Instrument
 from app.providers.base import ProviderError
 from app.providers.feeds import Feeds
@@ -68,7 +68,8 @@ def _upsert_events(session: Session, rows: list[dict]) -> int:
 def refresh_calendar(session: Session, feeds: Feeds, market: str, now: datetime) -> dict:
     """Past dividends (Yahoo) for every stored stock; for the US also the upcoming Nasdaq calendar."""
     run = IngestionRun(provider="feeds", symbol="_calendar", market=market, mode="calendar", started_at=now)
-    ids = dict(session.execute(select(Instrument.symbol, Instrument.id).where(Instrument.market == market)).all())
+    ids = dict(session.execute(select(Instrument.symbol, Instrument.id).where(
+        Instrument.market == market, Instrument.symbol.not_in(MACRO))).all())  # VIX and yields have no dividends
     rows, failed = [], []
     for i, (symbol, inst_id) in enumerate(sorted(ids.items())):
         time.sleep(PAUSE if i else 0)

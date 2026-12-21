@@ -2,6 +2,7 @@
 // so the backend URL and the session token never reach browser JavaScript.
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
+import type { Push } from "@/lib/reasons";
 
 const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8010";
 export const SESSION_COOKIE = "mm_session";
@@ -206,7 +207,28 @@ export type Evaluation = {
   by_symbol?: Group;
   by_sector?: Group;
   by_regime?: Record<string, Group>;
+  by_year?: Group;
+  paper?: Paper | null;
 };
+/** The model's own pretend $100,000 (backtest or live). */
+export type Paper = {
+  start_cash: number; picks_per_day: number; cost_pct_round_trip: number; first_date: string; last_date: string;
+  days: number; days_traded: number; final: number; market_final: number; win_days: number | null;
+  max_drawdown_pct: number; current_drawdown_pct: number;
+  by_year: Record<string, { model_pct: number; market_pct: number }>;
+  curve: { date: string; model: number; market: number }[];
+};
+export type MyStocks = { model: string; target_session: string | null; strong: number; alerts: number;
+  record_up: StrongRecord | null; record_down: StrongRecord | null;
+  items: { symbol: string; name: string; p_up: number | null; alert: "strong_up" | "strong_down" | null }[] };
+export type StrongRecord = { threshold: number; n: number; days: number; of_days: number; rose: number; avg_return_pct: number };
+export type PaperTrade = { date: string; symbol: string; name: string; p_up: number; return_pct: number; after_cost_pct: number };
+export type PaperResponse = { model: string; live: Paper | null; backtest: Paper | null; trades: PaperTrade[]; rules: string; disclaimer: string };
+export type Regime = { as_of: string; index: string; trend: "bull" | "bear" | "sideways"; volatility: "high" | "low";
+  volatility_now_pct: number; volatility_usual_pct: number; vix: number | null; vix_date: string | null;
+  index_vs_200d_pct: number; careful_mode: boolean };
+export type Valuation = { pe: number | null; ps: number | null; pb: number | null; cash_flow_yield_pct: number | null;
+  revenue_growth_pct: number | null; debt_to_equity: number | null; losing_money: boolean };
 export type Backtest = Evaluation & {
   created_at: string;
   first_test_date: string;
@@ -233,6 +255,7 @@ export type Forecast = {
   positive_factors: Factor[];
   negative_factors: Factor[];
   outcome: { actual_close: number; actual_return_pct: number; went_up: boolean } | null;
+  weights: Record<string, number> | null;
 };
 export type StockForecast = {
   symbol: string;
@@ -244,7 +267,7 @@ export type StockForecast = {
   feature_labels: Record<string, string>;
   forecasts: Forecast[];
   backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string;
-    calibration: { n: number; mean_forecast: number; observed_up_rate: number }[] }>;
+    calibration: { n: number; mean_forecast: number; observed_up_rate: number }[]; by_regime?: Record<string, Group> }>;
   company: Company;
   live_90d: Record<string, { overall: Metrics | null; verdict: Verdict }>;
   upcoming_events: CorporateEvent[];
@@ -252,18 +275,21 @@ export type StockForecast = {
   disclaimer: string;
 };
 export type RecentCheck = { symbol: string; target_session: string; p_up: number; said: "up" | "down"; actual_return_pct: number; went_up: boolean; right: boolean; in_range: boolean };
-export type Horizon = "oc" | "1d";
+export type Horizon = "oc" | "1d" | "5d";
 export type PredictionRow = { symbol: string; name: string; p_up: number; last_close: number; move_low_pct: number; move_high_pct: number;
-  as_of_session: string; up_reasons: string[]; down_reasons: string[] };
+  as_of_session: string; up_reasons: string[]; down_reasons: string[]; why_up: Push[]; why_down: Push[] };
 export type Predictions = {
   market: string; horizon: Horizon; model: string; target_session: string | null; made_at: string | null;
   backtest: { overall: Metrics | null; verdict: Verdict; first_test_date: string; last_test_date: string; symbols: number } | null;
   live_90d: { overall: Metrics | null; verdict: Verdict } | null;
   items: PredictionRow[]; last_results: LastResults | null; disclaimer: string;
+  regime: Regime | null; careful_mode_record: Group | null;
+  top_record: { picks: number; rose: number; per_day: number } | null;
+  strong: number; strong_record: StrongRecord | null;
 };
 export type Company = { name: string; industry: string | null; group: string | null; market_cap: number | null;
   size: "Giant" | "Large" | "Medium" | "Small" | null; shares_date: string | null; daily_move_pct: number | null;
-  risk: "Calm" | "Normal" | "Wild" | null };
+  risk: "Calm" | "Normal" | "Wild" | null; valuation?: Valuation | null };
 export type CheckedPick = { symbol: string; name: string; p_up: number; went_up: boolean; return_pct: number };
 export type LastResults = { session: string; n: number; right: number; up_days: number;
   rose: CheckedPick[]; rose_right: number; fell: CheckedPick[]; fell_right: number };
@@ -276,7 +302,7 @@ export type FactorBoard = {
   study: { created_at: string; first_date: string; last_date: string; symbols: number; model: string;
     horizons: Record<Horizon, { all: { accuracy: number; brier: number; n: number } }> } | null;
 };
-export type Performance = { horizon: Horizon; window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; disclaimer: string };
+export type Performance = { horizon: Horizon; window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; recent_model: string | null; disclaimer: string };
 
 export type ToolCall = { name: string; input: Record<string, unknown>; ok: boolean; retrieved_at?: string | null; error?: string };
 

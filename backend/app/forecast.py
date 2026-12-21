@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_engine, init_db
-from app.markets import MARKETS
+from app.markets import MACRO, MARKETS
 from app.forecasting.service import factor_study, predict_next, run_backtest, score_predictions
 from app.ingest import read_universe
 from app.models import Instrument, Prediction
@@ -68,7 +68,8 @@ def nightly(session: Session, now: datetime) -> int:
                 continue
             # every stock already stored (e.g. a loaded S&P 500), plus the core list for a fresh database
             stored = session.scalars(select(Instrument.symbol).where(Instrument.market == market)).all()
-            symbols = sorted(set(stored) | set(read_universe(UNIVERSE / f"{market.lower()}_core.txt")))
+            symbols = sorted(set(stored) | set(read_universe(UNIVERSE / f"{market.lower()}_core.txt"))
+                             | (set(MACRO) if market == "US" else set()))  # VIX and yields: model inputs
             delay = 8.0 if market == "US" and provider.twelvedata else 1.0  # Twelve Data free tier: 8/min
             failed = []
             for i, symbol in enumerate(symbols):

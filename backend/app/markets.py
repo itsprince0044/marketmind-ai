@@ -31,6 +31,9 @@ MARKETS: dict[str, Market] = {
                  "publish the same trading holidays). The calendar only extends as far as BSE has published holidays."),
 }
 
+# US market-wide series from Yahoo (free), stored like a stock but never forecast: model inputs only.
+MACRO = ("^VIX",)  # the fear index: market-mood card and careful mode
+
 # Requested but not buildable yet: no free data source (or no exchange calendar).
 UNSUPPORTED = {
     "PH": "Philippines (PSE): Yahoo Finance has no PSE data; needs a Twelve Data Ultra plan (calendar XPHS is ready).",

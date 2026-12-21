@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.markets import MACRO
 from app.models import CompanyProfile, Instrument
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ def fill_profiles(session: Session, provider, limit: int = 600) -> int:
     """Store SEC name and industry for US stocks that don't have them yet (one request each, rate-limited)."""
     missing = session.execute(select(Instrument.id, Instrument.symbol).outerjoin(
         CompanyProfile, CompanyProfile.instrument_id == Instrument.id).where(
-        Instrument.market == "US", CompanyProfile.instrument_id.is_(None)).limit(limit)).all()
+        Instrument.market == "US", Instrument.symbol.not_in(MACRO), CompanyProfile.instrument_id.is_(None)).limit(limit)).all()
     done = 0
     for iid, symbol in missing:
         try:

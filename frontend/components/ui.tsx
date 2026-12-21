@@ -2,9 +2,9 @@ import { Titled } from "@/components/Hint";
 
 export function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-md border border-line bg-panel">
-      <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <Titled title={title} className="text-xs font-medium uppercase tracking-wider text-muted" />
+    <section className="rounded-xl border border-line bg-panel p-2">
+      <header className="flex items-center justify-between gap-2 px-3 pb-1 pt-2">
+        <Titled title={title} className="text-lg font-semibold" />
         {right}
       </header>
       {children}

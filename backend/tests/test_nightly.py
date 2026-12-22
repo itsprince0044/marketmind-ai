@@ -34,3 +34,16 @@ def test_failed_stocks_are_retried(db, monkeypatch):
     monkeypatch.setattr(f.time, "sleep", lambda s: None)
     assert f.ingest_all(db, None, ["AAA", "BBB", "CCC"], "US", 0) == ["CCC"]  # BBB works the second time
     assert calls == ["AAA", "BBB", "CCC", "BBB", "CCC", "CCC"]
+
+
+def test_api_answers_are_remembered_until_new_data(db):
+    from app.main import remembered
+    made = []
+    make = lambda: made.append(1) or len(made)  # noqa: E731
+    assert remembered(db, ("k",), make) == 1 and remembered(db, ("k",), make) == 1  # worked out once
+    inst = get_or_create_instrument(db, "AAA", "US")
+    db.add(Prediction(instrument_id=inst.id, model_version="m", made_at=AFTER_LAST_CLOSE,
+                      as_of_session=date(2025, 6, 30), target_session=date(2025, 7, 1), horizon="1d", p_up=0.5,
+                      last_close=10.0, range_low=9.0, range_high=11.0, train_rows=1, inputs={}))
+    db.commit()
+    assert remembered(db, ("k",), make) == 2  # a new forecast: worked out again

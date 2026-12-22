@@ -6,13 +6,15 @@ from typing import Annotated, Literal
 
 import pandas as pd
 from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import check_database, get_session, init_db
-from app.models import IngestionRun, Instrument, PriceBar, User, UserSession
+from app.forecasting.models import horizon_of
+from app.models import IngestionRun, Instrument, ModelRun, Prediction, PredictionOutcome, PriceBar, User, UserSession
 from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.yahoo import market_provider
 from app.forecasting.factors import factor_board
@@ -75,6 +77,21 @@ app = FastAPI(
     lifespan=lifespan,
     dependencies=[Depends(require_user)],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # the big JSON pages shrink ~10x through the tunnel
+
+_answers: dict = {}
+
+
+def remembered(session: Session, key: tuple, make):
+    """The last answer for `key` until a forecast, a checked result or a test run is added (or 10 minutes pass:
+    some text depends on the time of day)."""
+    stamp = (session.scalar(select(func.max(Prediction.id))), session.scalar(select(func.count(PredictionOutcome.prediction_id))),
+             session.scalar(select(func.max(ModelRun.id))), datetime.now(timezone.utc).timestamp() // 600)
+    if (hit := _answers.get(key)) and hit[0] == stamp:
+        return hit[1]
+    answer = make()
+    _answers[key] = (stamp, answer)
+    return answer
 
 MarketCode = Literal[tuple(MARKETS)]
 
@@ -348,14 +365,19 @@ def forecast_performance(
     """Accuracy tracker: live forecasts scored against real outcomes, plus the latest walk-forward backtests."""
     if window not in (7, 30, 90, 365):  # Literal[int] doesn't coerce query strings, so check explicitly
         raise HTTPException(status_code=422, detail="window must be 7, 30, 90 or 365")
-    now, backtest = datetime.now(timezone.utc), latest_backtests(session, market)
-    primary = primary_model(backtest, horizon)
-    recent_model, recent = recent_record(session, primary, market)
-    return {"market": market, "window_days": window, "horizon": horizon,
-            "live": live_performance(session, now, window, market=market),
-            "backtest": backtest, "primary": primary, "recent": recent, "recent_model": recent_model,
-            "move_record": move_record(session, backtest, market),
-            "disclaimer": DISCLAIMER}
+    def make() -> dict:
+        now, backtest = datetime.now(timezone.utc), latest_backtests(session, market)
+        primary = primary_model(backtest, horizon)
+        recent_model, recent = recent_record(session, primary, market)
+        page = lambda v: horizon_of(v) == horizon and v.endswith(primary[primary.rfind("-"):])  # noqa: E731
+        shown = {v: m if page(v) else {k: x for k, x in m.items() if k != "by_symbol"}  # the page shows per-stock
+                 for v, m in backtest.items()}                                         # tables for these only
+        return {"market": market, "window_days": window, "horizon": horizon,
+                "live": live_performance(session, now, window, market=market),
+                "backtest": shown, "primary": primary, "recent": recent, "recent_model": recent_model,
+                "move_record": move_record(session, backtest, market),
+                "disclaimer": DISCLAIMER}
+    return remembered(session, ("performance", window, market, horizon), make)
 
 
 @app.get("/api/v1/predictions")
@@ -363,7 +385,8 @@ def predictions(session: Annotated[Session, Depends(get_session)], horizon: Lite
                 market: MarketCode = "US") -> dict:
     """Today's forecast for every stock from the best model of one type: 'oc' = buy at the open, sell at the
     close; '1d' = from the last close to the next close. Most likely to rise first."""
-    return todays_predictions(session, datetime.now(timezone.utc), market, horizon)
+    return remembered(session, ("predictions", market, horizon),
+                      lambda: todays_predictions(session, datetime.now(timezone.utc), market, horizon))
 
 
 @app.get("/api/v1/paper")

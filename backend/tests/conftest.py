@@ -63,3 +63,9 @@ def db():
     Base.metadata.create_all(engine)
     with Session(engine) as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def _forget_api_answers():
+    from app.main import _answers
+    _answers.clear()  # each test has its own database, whose ids can repeat another test's

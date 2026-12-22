@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { LogoMark } from "@/components/Logo";
 import { MainNav } from "@/components/Nav";
@@ -21,8 +20,8 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
   // the real check: the proxy only saw that a cookie exists; this asks the backend whether it is a live session
   const me = await api<User>("/api/v1/auth/me");
   // only a rejected session signs you out; when the data service can't be reached, say so instead
-  if (!me.ok && me.status === 401) redirect("/welcome");
-  if (!me.ok) return <main className="mx-auto w-full max-w-xl flex-1 px-4 py-16"><Notice>{me.error}</Notice></main>;
+  const signedIn = me.ok ? me.data : null; // not signed in is fine while sign-in is hidden for testing
+  if (!me.ok && me.status !== 401) return <main className="mx-auto w-full max-w-xl flex-1 px-4 py-16"><Notice>{me.error}</Notice></main>;
 
   return (
     <>
@@ -40,16 +39,18 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
                 title="A ticker symbol or company name: letters, digits, spaces, . & ' or -"
                 className="w-full rounded border border-line bg-panel px-3 py-1.5 placeholder:text-muted focus:border-accent focus:outline-none" />
             </form>
-            {me.data.is_admin && (
+            {signedIn?.is_admin && (
               <Link href="/admin" className="rounded border border-accent/50 px-2.5 py-1.5 text-xs text-accent hover:bg-accent/10">Admin</Link>
             )}
             <ThemeToggle />
-            <form action={signOut}>
-              <button type="submit" title={`Signed in as ${me.data.email}`}
-                className="rounded border border-line px-2.5 py-1.5 text-xs text-muted hover:border-muted hover:text-ink">
-                Sign out
-              </button>
-            </form>
+            {signedIn && (
+              <form action={signOut}>
+                <button type="submit" title={`Signed in as ${signedIn.email}`}
+                  className="rounded border border-line px-2.5 py-1.5 text-xs text-muted hover:border-muted hover:text-ink">
+                  Sign out
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </header>

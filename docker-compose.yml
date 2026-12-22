@@ -10,6 +10,7 @@ x-backend: &backend
     - { path: ./backend/.env, required: false }   # API keys; everything except the chat works without it
   environment:
     DATABASE_URL: postgresql+psycopg://prince@db/marketmind
+    AUTH_REQUIRED: "false"   # testing phase: no sign-in needed to read predictions (admin and personal pages still need one)
   volumes:
     - ./backend/research_cache:/app/research_cache   # company filings and research prices, kept on your disk
   depends_on:

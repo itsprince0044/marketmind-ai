@@ -62,6 +62,32 @@ def nightly_due(session: Session, market: str, now: datetime) -> str | None:
     return f"forecasts for {as_of} already made" if done else None
 
 
+RETRIES = (60, 300)  # seconds to wait before each retry of the stocks that failed
+
+
+def ingest_all(session: Session, provider, symbols: list[str], market: str, delay: float) -> list[str]:
+    """Bring every symbol's prices up to date; returns the ones that still failed after the retries.
+    Failures come in bursts (e.g. the Mac just woke and the network isn't back yet), so retry after a wait."""
+    todo = symbols
+    for wait in (0, *RETRIES):
+        if not todo:
+            break
+        if wait:
+            log.info("%s: retrying %d stocks in %d s", market, len(todo), wait)
+            time.sleep(wait)
+        failed = []
+        for i, symbol in enumerate(todo):
+            time.sleep(delay if i else 0)
+            try:
+                if ingest_symbol(session, provider, symbol, market).status != "ok":
+                    failed.append(symbol)
+            except ProviderError as exc:
+                failed.append(symbol)
+                log.warning("%s %s: %s", market, symbol, exc)
+        todo = failed
+    return todo
+
+
 def nightly(session: Session, now: datetime) -> int:
     """Prices -> score -> predict for each market that is due. Returns how many markets failed."""
     failures = 0
@@ -76,14 +102,7 @@ def nightly(session: Session, now: datetime) -> int:
             symbols = sorted(set(stored) | set(read_universe(UNIVERSE / f"{market.lower()}_core.txt"))
                              | (set(MACRO) if market == "US" else set()))  # VIX and yields: model inputs
             delay = 8.0 if market == "US" and provider.twelvedata else 1.0  # Twelve Data free tier: 8/min
-            failed = []
-            for i, symbol in enumerate(symbols):
-                time.sleep(delay if i else 0)
-                try:
-                    ingest_symbol(session, provider, symbol, market)
-                except ProviderError as exc:
-                    failed.append(symbol)
-                    log.warning("%s %s: %s", market, symbol, exc)
+            failed = ingest_all(session, provider, symbols, market, delay)
             scored = score_predictions(session)
             if market == "US" and get_settings().sec_user_agent:  # the model reads company filings from disk
                 try:

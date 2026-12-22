@@ -20,3 +20,17 @@ def test_nightly_runs_once_between_close_and_open(db):
     db.commit()
     assert "already made" in nightly_due(db, "US", AFTER_LAST_CLOSE)
     assert "already made" not in (nightly_due(db, "UK", AFTER_LAST_CLOSE) or "")  # tracked per market
+
+
+def test_failed_stocks_are_retried(db, monkeypatch):
+    import app.forecast as f
+    calls = []
+
+    def fake_ingest(session, provider, symbol, market):
+        calls.append(symbol)
+        return type("Run", (), {"status": "error" if symbol == "BBB" and calls.count("BBB") < 2 or symbol == "CCC" else "ok"})()
+
+    monkeypatch.setattr(f, "ingest_symbol", fake_ingest)
+    monkeypatch.setattr(f.time, "sleep", lambda s: None)
+    assert f.ingest_all(db, None, ["AAA", "BBB", "CCC"], "US", 0) == ["CCC"]  # BBB works the second time
+    assert calls == ["AAA", "BBB", "CCC", "BBB", "CCC", "CCC"]

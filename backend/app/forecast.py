@@ -9,6 +9,7 @@
 
     python -m app.forecast nightly      # all of the above except backtest, for every market that is due.
                                         # Safe to run hourly: scripts/install_nightly.sh schedules it.
+    python -m app.forecast opening      # US calm/wild forecast again just after the open (run every few minutes)
 """
 
 import argparse
@@ -27,17 +28,21 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.markets import MACRO, MARKETS
-from app.forecasting.service import factor_study, predict_next, run_backtest, score_predictions
+from app.forecasting.dataset import HORIZONS
+from app.forecasting.service import factor_study, predict_next, predict_open, run_backtest, score_predictions
 from app.ingest import read_universe
 from app.models import Instrument, Prediction
 from app.providers.base import ProviderError
-from app.providers.yahoo import market_provider
+from app.providers.sec_edgar import SecEdgarProvider
+from app.providers.yahoo import YahooProvider, market_provider
+from app.services.feeds import refresh_results
 from app.services.ingestion import ingest_symbol
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
 from app.studies import fundamentals as fu
 
 log = logging.getLogger(__name__)
-SETTLE = timedelta(hours=1)  # wait after the close so the provider's final (post-auction) bar is published
+SETTLE = timedelta(hours=1)
+OPENING = (timedelta(minutes=5), timedelta(minutes=60))  # the after-open forecast is made in this window after the open  # wait after the close so the provider's final (post-auction) bar is published
 UNIVERSE = Path(__file__).resolve().parent.parent / "universe"
 
 
@@ -85,6 +90,7 @@ def nightly(session: Session, now: datetime) -> int:
                     log.info("US filings: %s", fu.fetch_all(get_settings().sec_user_agent, refresh_days=6))
                 except (ProviderError, OSError, ValueError) as exc:  # old filings beat no forecast
                     log.warning("US filings refresh failed, using stored ones: %s", exc)
+            results(session, market)  # tonight's after-the-close reports, before the forecast
             made = predict_next(session, datetime.now(timezone.utc), market)
             log.info("%s: ingested %d/%d, scored %d, stored %d forecasts%s", market, len(symbols) - len(failed),
                      len(symbols), scored, len(made), "" if made else " (no current data yet: retried next run)")
@@ -95,10 +101,61 @@ def nightly(session: Session, now: datetime) -> int:
     return failures
 
 
+def results(session: Session, market: str) -> None:
+    """Refresh when results reports came out (US, SEC). A failure leaves the stored ones: old dates beat no forecast."""
+    if market != "US" or not get_settings().sec_user_agent:
+        return
+    try:
+        log.info("US results dates: %s", {k: (v if k == "stored" else len(v)) for k, v in
+                                          refresh_results(session, SecEdgarProvider(get_settings().sec_user_agent)).items()})
+    except ProviderError as exc:
+        session.rollback()
+        log.warning("US results dates refresh failed, using stored ones: %s", exc)
+
+
+def opening_due(session: Session, now: datetime, market: str = "US") -> str | None:
+    """None if the after-open calm/wild forecast should be made now, otherwise why not."""
+    cal = get_calendar(MARKETS[market].calendar)
+    today = pd.Timestamp(now.astimezone(cal.tz).date())
+    if not cal.is_session(today):
+        return "no session today"
+    since = now - cal.session_open(today)
+    if not OPENING[0] <= since <= OPENING[1]:
+        return "outside the after-open window"
+    made = session.scalar(select(Prediction.id).join(Instrument).where(
+        Instrument.market == market, Prediction.horizon == "mvo", Prediction.target_session == today.date()).limit(1))
+    return "already made today" if made else None
+
+
+def opening(session: Session, now: datetime, provider=None, market: str = "US") -> int:
+    """Read today's opening prices and make the after-open calm/wild forecast. Returns how many were stored."""
+    if reason := opening_due(session, now, market):
+        log.debug("opening: skip (%s)", reason)
+        return 0
+    results(session, market)  # reports filed before this morning's open
+    provider = provider or YahooProvider()  # one request per stock; Twelve Data's free tier is too slow for this
+    today = now.astimezone(get_calendar(MARKETS[market].calendar).tz).date()
+    opens = {}
+    for symbol in session.scalars(select(Instrument.symbol).where(Instrument.market == market)).all():
+        if symbol in MACRO:
+            continue
+        try:
+            bars = provider.daily_history(symbol, today, today, 1, MARKETS[market].provider_params).rows
+        except ProviderError:
+            continue
+        if bars and bars[-1]["date"] == today.isoformat() and bars[-1].get("open"):
+            opens[symbol] = float(bars[-1]["open"])
+        time.sleep(0.2)
+    made = predict_open(session, datetime.now(timezone.utc), opens, market)
+    log.info("opening: %d opening prices, stored %d forecasts", len(opens), len(made))
+    return len(made)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="MarketMind forecasting")
-    parser.add_argument("command", choices=["backtest", "factors", "predict", "score", "nightly"])
+    parser.add_argument("command", choices=["backtest", "factors", "predict", "score", "nightly", "opening"])
     parser.add_argument("--market", choices=list(MARKETS), default="US")
+    parser.add_argument("--horizon", choices=list(HORIZONS), help="backtest only this forecast type")
     args = parser.parse_args()
     logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request drowns the nightly log
@@ -106,7 +163,7 @@ def main() -> int:
     with Session(get_engine()) as session:
         try:
             if args.command == "backtest":
-                for version, m in run_backtest(session, args.market).items():
+                for version, m in run_backtest(session, args.market, horizons=args.horizon and [args.horizon]).items():
                     print(version, json.dumps(m["overall"]), "\n  ->", m["verdict"]["reason"])
             elif args.command == "factors":
                 for h, res in factor_study(session, args.market)["horizons"].items():
@@ -114,6 +171,8 @@ def main() -> int:
                         print(h, group, json.dumps(r))
             elif args.command == "nightly":
                 return 1 if nightly(session, datetime.now(timezone.utc)) else 0
+            elif args.command == "opening":
+                opening(session, datetime.now(timezone.utc))
             elif args.command == "predict":
                 preds = predict_next(session, datetime.now(timezone.utc), args.market)
                 print(f"stored {len(preds)} forecasts")

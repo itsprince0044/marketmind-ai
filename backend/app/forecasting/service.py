@@ -2,15 +2,18 @@
 
 import logging
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.forecasting.dataset import FEATURE_COLUMNS, FEATURES, GROUPS, HORIZONS, SESSIONS, load_dataset
-from app.forecasting.evaluation import capital_preservation, evaluate, move_range, price_range, verdict, walk_forward
-from app.forecasting.models import VERSIONS, Forecaster, horizon_of, version
+from app.forecasting.dataset import (DIRECTION, FEATURE_COLUMNS, GROUPS, HORIZONS, INPUTS, LABELS, SESSIONS, gap_inputs,
+                                     load_dataset)
+from app.forecasting.evaluation import (capital_preservation, evaluate, move_range, price_range, verdict, walk_forward,
+                                        widened)
+from app.forecasting.models import METHODS, VERSIONS, Forecaster, horizon_of, version
 from app.models import CompanyProfile, Instrument, ModelRun, Prediction, PredictionOutcome, PriceBar, WatchItem
 from app.markets import MACRO, MARKETS
 from app.services.companies import group_of, listings
@@ -19,22 +22,35 @@ from app.services.feeds import COVERAGE, list_events
 from app.services.validation import CalendarCoverageError, get_calendar, last_completed_session
 
 log = logging.getLogger(__name__)
-MIN_TRAIN_SESSIONS, STEP = 504, 63  # retrain every quarter in the backtest: 500 stocks x 16 years is ~2M rows
-MAX_TRAIN_ROWS = 400_000  # random sample of the past per retrain, so a backtest finishes in minutes
+MIN_TRAIN_SESSIONS, STEP = 504, 63  # the backtest retrains every quarter; live forecasts retrain every night
+TRAIN_SESSIONS = TEST_SESSIONS = 5 * 252  # every forecast learns from the 5 years before it; the score is the last 5 years
 TARGETS = {"1d": "next-session close > this close", "oc": "next-session close > next-session open",
-           "5d": "close 5 sessions later > this close"}
-FACTOR_STUDY = "factor-study-v4"
+           "5d": "close 5 sessions later > this close",
+           "mv": "size of the next open-to-close move > the stock's median over the past year",
+           "mvo": "the same calm/wild question, forecast just after the open"}
+CALM_WILD = ("mv", "mvo")
+FACTOR_STUDY = "factor-study-v5"
 START_CASH, PICKS, COST_PCT = 100_000, 10, 0.1  # paper portfolio: $100k, top 10 a day, 0.1% per round trip
-STRONG = 0.55  # a "strong call": fixed in advance as a round number, its real hit rate is measured in the backtest
+SURE = 0.7  # a "confident" calm/wild call: chance of a big move at 70% or more, or 30% or less
 
 
-def strong_record(preds: pd.DataFrame) -> dict | None:
-    """How forecasts at or above STRONG really did: how many, on how many days, how often the stock rose."""
-    sure = preds[preds["p_up"] >= STRONG]
+def sure_record(preds: pd.DataFrame) -> dict | None:
+    """How the confident calm/wild calls really did. Stocks move together, so a few big days can fill a per-call
+    average: `right_by_day` gives every day the same weight. `simple_right` is a rule of thumb on the same calls:
+    "wild if the last 20 days were bumpier than usual"."""
+    sure = preds[(preds["p_up"] >= SURE) | (preds["p_up"] <= 1 - SURE)]
     if sure.empty:
         return None
-    return {"threshold": STRONG, "n": len(sure), "days": int(sure["date"].nunique()), "of_days": int(preds["date"].nunique()),
-            "rose": round(float(sure["target_up"].mean()), 4), "avg_return_pct": round(float(sure["target_return"].mean()), 4)}
+    ok = (sure["p_up"] >= 0.5) == (sure["target_up"] == 1)
+    share = lambda x: round(float(x.mean()), 4) if len(x) else None  # noqa: E731
+    wild = sure["p_up"] >= SURE
+    # 0.6745 x standard deviation = the median size of a normally distributed move
+    rule = (sure["oc_vol_20d"] / np.sqrt(252) * 0.6745 > sure["typical_oc"]) == (sure["target_up"] == 1)
+    return {"threshold": SURE, "n": len(sure), "of": len(preds), "days": int(sure["date"].nunique()),
+            "of_days": int(preds["date"].nunique()), "right": share(ok), "right_by_day": share(ok.groupby(sure["date"]).mean()),
+            "simple_right": share(rule), "wild": {"n": int(wild.sum()), "right": share(ok[wild])},
+            "calm": {"n": int((~wild).sum()), "right": share(ok[~wild])},
+            "by_year": {str(y): {"n": len(g), "right": share(g)} for y, g in ok.groupby(pd.to_datetime(sure["date"]).dt.year)}}
 
 
 def paper_trades(preds: pd.DataFrame) -> dict | None:
@@ -72,29 +88,34 @@ def paper_trades(preds: pd.DataFrame) -> dict | None:
     }
 
 
-def run_backtest(session: Session, market: str = "US", data: pd.DataFrame | None = None) -> dict:
-    """Walk-forward backtest of every method and both forecast types; stores one ModelRun per model version."""
-    data = load_dataset(session, market) if data is None else data
+def first_test(data: pd.DataFrame) -> int:
+    """Index of the first tested session: the last TEST_SESSIONS are tested, the ones before only teach."""
+    return max(data["date"].nunique() - TEST_SESSIONS, MIN_TRAIN_SESSIONS)
+
+
+def run_backtest(session: Session, market: str = "US", data: pd.DataFrame | None = None,
+                 horizons: list[str] | None = None) -> dict:
+    """Walk-forward backtest of every method and forecast type (or only `horizons`); one ModelRun per version."""
+    data = load_dataset(session, market, TRAIN_SESSIONS + TEST_SESSIONS) if data is None else data
     if data["date"].nunique() <= MIN_TRAIN_SESSIONS + STEP:
         raise ValueError(f"Need more than {MIN_TRAIN_SESSIONS + STEP} sessions of stored history to backtest")
+    start = first_test(data)
     results = {}
-    for horizon in HORIZONS:
+    for horizon in horizons or HORIZONS:
         base_brier = None
-        for name in VERSIONS:  # base_rate first: the others are scored against it
-            preds = walk_forward(data, name, MIN_TRAIN_SESSIONS, STEP, horizon, max_train_rows=MAX_TRAIN_ROWS)
+        for name in METHODS.get(horizon, VERSIONS):  # base_rate first: the others are scored against it
+            preds = walk_forward(data, name, start, STEP, horizon, train_sessions=TRAIN_SESSIONS)
             metrics = evaluate(preds, baseline_brier=base_brier)
             if name == "base_rate":
                 base_brier = metrics["overall"]["brier"]
                 metrics["overall"]["brier_skill_vs_base_rate"] = 0.0
             metrics["verdict"] = verdict(metrics["overall"])
-            if SESSIONS[horizon] == 1 and name != "base_rate":
+            if SESSIONS[horizon] == 1 and horizon in DIRECTION and name != "base_rate":
                 metrics["paper"] = paper_trades(preds)
-            if name != "base_rate":  # fall calls measured the same way, from the other side
-                metrics["strong"] = strong_record(preds)
-                metrics["strong_down"] = strong_record(preds.assign(p_up=1 - preds["p_up"], target_up=1 - preds["target_up"],
-                                                                    target_return=-preds["target_return"]))
-            metrics["config"] = {"min_train_sessions": MIN_TRAIN_SESSIONS, "refit_every_sessions": STEP,
-                                 "max_train_rows": MAX_TRAIN_ROWS, "window": "expanding", "features": FEATURE_COLUMNS,
+            if horizon in CALM_WILD and name != "base_rate":
+                metrics["sure"] = sure_record(preds)
+            metrics["config"] = {"min_train_sessions": start, "refit_every_sessions": STEP,
+                                 "window": f"last {TRAIN_SESSIONS} sessions", "features": FEATURE_COLUMNS,
                                  "target": TARGETS[horizon], "horizon": horizon}
             v = version(name, horizon)
             session.add(ModelRun(model_version=v, market=market, first_test_date=preds["date"].min(),
@@ -112,10 +133,11 @@ def factor_study(session: Session, market: str = "US", data: pd.DataFrame | None
     Helped = removing the group makes forecasts worse (higher Brier score) by more than ~2 standard errors,
     with the error measured per day (stocks on the same day move together, so rows are not independent).
     """
-    data = load_dataset(session, market) if data is None else data
+    data = load_dataset(session, market, TRAIN_SESSIONS + TEST_SESSIONS) if data is None else data
+    start = first_test(data)
     out = {"model": VERSIONS[name], "groups": {g: f for g, f in GROUPS.items()}, "horizons": {}}
-    for horizon in HORIZONS:
-        run = lambda feats: walk_forward(data, name, MIN_TRAIN_SESSIONS, STEP, horizon, feats, MAX_TRAIN_ROWS)  # noqa: E731
+    for horizon in DIRECTION:
+        run = lambda feats: walk_forward(data, name, start, STEP, horizon, feats, TRAIN_SESSIONS)  # noqa: E731
         full = run(FEATURE_COLUMNS)
         err_full = (full["p_up"] - full["target_up"]) ** 2
         res = {"all": {"accuracy": round(float(((full["p_up"] >= 0.5) == (full["target_up"] == 1)).mean()), 4),
@@ -160,36 +182,64 @@ def predict_next(session: Session, now: datetime, market: str = "US") -> list[Pr
     if now >= cal.session_open(pd.Timestamp(target)):
         raise ValueError(f"Too late: the {target} session has already opened")
 
-    data = load_dataset(session, market)
+    data = load_dataset(session, market, TRAIN_SESSIONS)
     latest = data.sort_values("date").groupby("symbol").tail(1)
     latest = latest[latest["date"] == as_of].reset_index(drop=True)  # stale symbols get no forecast
     if latest.empty or data["target_up"].notna().sum() == 0:
         return []
+    targets = {h: after[SESSIONS[h] - 1].date() for h in HORIZONS if h != "mvo"}  # "mvo" waits for the open
+    return _store(session, market, data, latest, as_of, targets, now)
+
+
+def predict_open(session: Session, now: datetime, opens: dict[str, float], market: str = "US") -> list[Prediction]:
+    """The calm/wild forecast again, just after today's open, now that the opening jump is known.
+    opens: today's opening price per symbol (the index ETF's too). Scored like "mv": from the open to the close."""
+    cal = get_calendar(MARKETS[market].calendar)
+    today = pd.Timestamp(now.astimezone(cal.tz).date())
+    if not cal.is_session(today) or not cal.session_open(today) <= now < cal.session_close(today):
+        raise ValueError("The market is not open now")
+    as_of = cal.previous_session(today).date()
+    data = load_dataset(session, market, TRAIN_SESSIONS)
+    latest = data[data["date"] == as_of].reset_index(drop=True)
+    latest = latest[latest["symbol"].isin(opens)].reset_index(drop=True)
+    index = MARKETS[market].index_proxy
+    if latest.empty or index not in opens or index not in set(latest["symbol"]):
+        return []
+    latest["open_gap"] = (latest["symbol"].map(opens) / latest["close"] - 1) * 100
+    latest["mkt_gap"] = float(latest.loc[latest["symbol"] == index, "open_gap"].iloc[0])
+    return _store(session, market, data, gap_inputs(latest), as_of, {"mvo": today.date()}, now)
+
+
+def _store(session: Session, market: str, data: pd.DataFrame, latest: pd.DataFrame, as_of, targets: dict, now: datetime) -> list:
+    """Train each method of each forecast type in `targets` on every label known by now, forecast `latest`, store."""
     ids = dict(session.execute(select(Instrument.symbol, Instrument.id).where(Instrument.market == market)).all())
     existing = set(session.execute(select(Prediction.instrument_id, Prediction.model_version)
                                    .where(Prediction.as_of_session == as_of)).all())
     created = []
-    for horizon, (up, _, vol) in HORIZONS.items():
+    for horizon, target_h in targets.items():
+        up, _, vol = HORIZONS[horizon]
+        inputs = INPUTS.get(horizon, FEATURE_COLUMNS)
         train = data[data[up].notna()]  # every label here was known at the close of `as_of`
-        if horizon == "oc":
-            low, high = move_range(latest[vol])  # % move from the open: the open isn't known yet
+        width = widened(latest[vol], latest["earn_next"], horizon)
+        if horizon in ("oc", *CALM_WILD):
+            low, high = move_range(width)  # % move from the open
         else:
-            low, high = price_range(latest["close"], latest[vol], SESSIONS[horizon])  # prices for that close
-        target_h = after[SESSIONS[horizon] - 1].date()
-        for name in VERSIONS:
+            low, high = price_range(latest["close"], width, SESSIONS[horizon])  # prices for that close
+        for name in METHODS.get(horizon, VERSIONS):
             v = version(name, horizon)
-            model = Forecaster(name, sessions=SESSIONS[horizon]).fit(train, train[up])
+            model = Forecaster(name, inputs, sessions=SESSIONS[horizon]).fit(train, train[up])
             probs, contribs = model.predict(latest), model.explain(latest)
             for i, row in latest.iterrows():
                 if (ids[row["symbol"]], v) in existing or pd.isna(row[vol]):
                     continue
-                features = {f: (None if pd.isna(row[f]) else round(float(row[f]), 4)) for f in FEATURE_COLUMNS}
+                features = {f: (None if pd.isna(row[f]) else round(float(row[f]), 4)) for f in inputs}
                 pred = Prediction(
                     instrument_id=ids[row["symbol"]], model_version=v, made_at=now, as_of_session=as_of,
                     target_session=target_h, horizon=horizon, p_up=round(float(probs[i]), 5), last_close=float(row["close"]),
                     range_low=round(float(low[i]), 4), range_high=round(float(high[i]), 4), train_rows=len(train),
                     inputs={"features": features, "contributions": {k: round(v, 5) for k, v in contribs[i].items()},
-                            **({"weights": model.weights} if model.weights else {})},
+                            **({"weights": model.weights} if model.weights else {}),
+                            **({"typical_pct": round(float(row["typical_oc"]), 4)} if horizon in CALM_WILD else {})},
                 )
                 session.add(pred)
                 created.append(pred)
@@ -199,7 +249,8 @@ def predict_next(session: Session, now: datetime, market: str = "US") -> list[Pr
 
 def score_predictions(session: Session) -> int:
     """Attach outcomes to predictions whose target session now has a stored bar.
-    Close-to-close: return vs the last close. Buy at open, sell at close ("oc"): return vs that day's open."""
+    Close-to-close: return vs the last close. Buy at open, sell at close ("oc"): return vs that day's open.
+    Calm or wild ("mv"): also vs the open, and `went_up` means the move was bigger than the stock's typical one."""
     rows = session.execute(
         select(Prediction, PriceBar.open, PriceBar.close)
         .join(PriceBar, (PriceBar.instrument_id == Prediction.instrument_id)
@@ -208,16 +259,17 @@ def score_predictions(session: Session) -> int:
         .where(PredictionOutcome.prediction_id.is_(None))
     ).all()
     for pred, open_, close in rows:
-        start = open_ if pred.horizon == "oc" else pred.last_close
-        session.add(PredictionOutcome(prediction_id=pred.id, actual_close=close,
-                                      actual_return_pct=round((close / start - 1) * 100, 5), went_up=close > start))
+        start = open_ if pred.horizon in ("oc", *CALM_WILD) else pred.last_close
+        move = (close / start - 1) * 100
+        hit = abs(move) > pred.inputs["typical_pct"] if pred.horizon in CALM_WILD else close > start
+        session.add(PredictionOutcome(prediction_id=pred.id, actual_close=close, actual_return_pct=round(move, 5), went_up=hit))
     session.commit()
     return len(rows)
 
 
 def _in_range(p: Prediction, o: PredictionOutcome) -> bool:
     """1d ranges are prices for the close; oc ranges are % moves from the open."""
-    if p.horizon == "oc":
+    if p.horizon in ("oc", *CALM_WILD):
         return p.range_low <= o.actual_return_pct <= p.range_high
     return p.range_low <= o.actual_close <= p.range_high
 
@@ -234,7 +286,7 @@ def live_performance(session: Session, now: datetime, window_days: int, symbol: 
         query = query.where(Instrument.symbol == symbol.upper())
     rows = session.execute(query).all()
     df = pd.DataFrame([{
-        "model_version": p.model_version, "symbol": sym, "sector": sector or "Unknown", "target_session": p.target_session,
+        "model_version": p.model_version, "symbol": sym, "sector": sector or "Unknown", "date": p.target_session,
         "p_up": p.p_up, "target_up": float(o.went_up), "target_return": o.actual_return_pct,
         "in_range": _in_range(p, o),
         "volatility_20d": p.inputs["features"].get("volatility_20d"),
@@ -251,6 +303,9 @@ def live_performance(session: Session, now: datetime, window_days: int, symbol: 
         base_brier = float(np.mean((same["p_up"] - same["target_up"]) ** 2)) if len(same) and not base_v else None
         m = evaluate(g, baseline_brier=base_brier)
         m["verdict"] = verdict(m["overall"])
+        m["by_day"] = [{"date": d, "n": len(x), "right": int(((x["p_up"] >= 0.5) == (x["target_up"] == 1)).sum()),
+                        "up": int(x["target_up"].sum()), "in_range": int(x["in_range"].sum())}
+                       for d, x in sorted(g.groupby("date"), reverse=True)]
         out[v] = m
     return out
 
@@ -279,20 +334,65 @@ def latest_backtests(session: Session, market: str = "US") -> dict:
 
 
 def primary_model(backtests: dict, horizon: str = "1d") -> str:
-    """The real model of one forecast type whose strong calls did best out-of-sample (then the most skilful).
-    The base rate is the bar to beat, never the one shown: it gives every stock the same chance."""
-    current = {version(n, horizon) for n in VERSIONS if n != "base_rate"}  # older versions no longer forecast
-    def score(b: dict) -> tuple:  # the calls page leads with strong calls: best tested hit rate first, then skill
-        strong = b.get("strong") or {}
-        return (strong.get("rose", 0) if strong.get("n", 0) >= 1000 else 0,
-                (b["overall"] or {}).get("brier_skill_vs_base_rate", -1))
-    ranked = sorted(((v, b) for v, b in backtests.items() if v in current), key=lambda kv: score(kv[1]), reverse=True)
-    return ranked[0][0] if ranked else version("logistic", horizon)
+    """The most skilful real model of one forecast type out-of-sample. The base rate is the bar to beat, never
+    the one shown: it gives every stock the same chance. Pages say when the shown model doesn't beat it.
+    The random forest can't say why, and the pages show reasons, so it only counts through the ensemble."""
+    current = {version(n, horizon) for n in METHODS.get(horizon, VERSIONS) if n not in ("base_rate", "random_forest")}
+    ranked = sorted(((v, b) for v, b in backtests.items() if v in current),
+                    key=lambda kv: -(kv[1]["overall"] or {}).get("brier_skill_vs_base_rate", -1))
+    return ranked[0][0] if ranked else version("lightgbm" if horizon == "mv" else "logistic", horizon)
+
+
+def day_kind(p_wild: float) -> str | None:
+    """'wild' or 'calm' when the model is confident, else None."""
+    return "wild" if p_wild >= SURE else "calm" if p_wild <= 1 - SURE else None
+
+
+def trend_of(features: dict) -> str | None:
+    """Bullish, bearish or sideways, by the usual rule: price against its 200-day average, and the 50-day average
+    against the 200-day. Describes the trend so far; it is not a forecast."""
+    d50, d200 = features.get("dist_sma_50"), features.get("dist_sma_200")
+    if d50 is None or d200 is None:
+        return None
+    # price is d50% above its 50-day and d200% above its 200-day average: the bigger gap is to the lower average
+    return "bull" if d200 > 0 and d200 > d50 else "bear" if d200 < 0 and d200 < d50 else "sideways"
+
+
+def move_calls(session: Session, market: str, as_of, symbols: list[str] | None = None) -> dict[str, dict]:
+    """The calm/wild call for the session after `as_of`, per symbol: the one made just after the open when there is
+    one (it knows the opening jump), else the one made the night before."""
+    night, opening = version("lightgbm", "mv"), version("lightgbm", "mvo")
+    query = (select(Instrument.symbol, Prediction).join(Instrument)
+             .where(Instrument.market == market, Prediction.model_version.in_((night, opening)),
+                    Prediction.as_of_session == as_of))
+    if symbols is not None:
+        query = query.where(Instrument.symbol.in_(symbols))
+    return {sym: {"p_wild": p.p_up, "kind": day_kind(p.p_up), "typical_pct": p.inputs["typical_pct"],
+                  "target_session": p.target_session, "earnings": bool(p.inputs["features"].get("earn_next")),
+                  "at_open": p.made_at.isoformat() if p.horizon == "mvo" else None}
+            for sym, p in sorted(session.execute(query).all(), key=lambda r: r[1].horizon == "mvo")}  # opening call last: it wins
+
+
+def move_record(session: Session, backtests: dict, market: str) -> dict:
+    """How confident calm/wild calls did, made the night before and just after the open: in the backtest, and on
+    real checked forecasts so far."""
+    def live(v: str) -> dict | None:
+        rows = session.execute(select(Prediction.target_session, Prediction.p_up, PredictionOutcome.went_up, Prediction.inputs)
+                               .join(PredictionOutcome).join(Instrument)
+                               .where(Instrument.market == market, Prediction.model_version == v)).all()
+        df = pd.DataFrame([{"date": d, "p_up": p, "target_up": float(hit), "typical_oc": i["typical_pct"],
+                            "oc_vol_20d": i["features"].get("oc_vol_20d")} for d, p, hit, i in rows])
+        return sure_record(df) if len(df) else None
+    night, opening = version("lightgbm", "mv"), version("lightgbm", "mvo")
+    b = backtests.get(night) or {}
+    return {"backtest": b.get("sure"), "first_test_date": b.get("first_test_date"), "last_test_date": b.get("last_test_date"),
+            "overall": b.get("overall"), "live": live(night),
+            "at_open": (backtests.get(opening) or {}).get("sure"), "at_open_live": live(opening)}
 
 
 def _factors(contributions: dict, features: dict, sign: int) -> list[dict]:
     items = sorted(((k, v) for k, v in contributions.items() if v * sign > 0), key=lambda kv: -abs(kv[1]))[:4]
-    return [{"feature": k, "label": FEATURES[k], "value": features.get(k), "contribution": v} for k, v in items]
+    return [{"feature": k, "label": LABELS[k], "value": features.get(k), "contribution": v} for k, v in items]
 
 
 SIZES = [(200e9, "Giant"), (10e9, "Large"), (2e9, "Medium"), (0, "Small")]  # common US market-cap bands
@@ -309,7 +409,7 @@ def company_card(session: Session, inst: Instrument | None, symbol: str, market:
     if f and f["features"].get("volatility_20d") is not None:
         daily = f["features"]["volatility_20d"] / np.sqrt(252)  # yearly % -> a typical day's move
         out["daily_move_pct"] = round(float(daily), 2)
-        out["risk"] = "Calm" if daily < 1.3 else "Normal" if daily < 2.5 else "Wild"
+        out["risk"] = "Steady" if daily < 1.3 else "Normal" if daily < 2.5 else "Bumpy"
     facts, splits = fu.load(symbol) if market == "US" else (None, [])
     if f and facts and facts.get("shares"):
         end, shares, _ = facts["shares"][-1]
@@ -343,13 +443,13 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
     symbol = symbol.upper()
     inst = session.scalar(select(Instrument).where(Instrument.symbol == symbol, Instrument.market == market))
     backtests = latest_backtests(session, market)
-    primaries = {h: primary_model(backtests, h) for h in HORIZONS}
+    primaries = {h: primary_model(backtests, h) for h in DIRECTION}
     primary = primaries["1d"]
 
-    forecasts = []
+    forecasts, move = [], None
     if inst:
         as_of = session.scalar(select(func.max(Prediction.as_of_session)).where(Prediction.instrument_id == inst.id))
-        current = {version(n, h) for n in VERSIONS for h in HORIZONS}  # older versions' forecasts stay in the records
+        current = {version(n, h) for n in VERSIONS for h in DIRECTION}  # older versions' forecasts stay in the records
         rows = session.execute(
             select(Prediction, PredictionOutcome).outerjoin(PredictionOutcome, PredictionOutcome.prediction_id == Prediction.id)
             .where(Prediction.instrument_id == inst.id, Prediction.as_of_session == as_of,
@@ -370,12 +470,15 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
                 "outcome": o and {"actual_close": o.actual_close, "actual_return_pct": o.actual_return_pct,
                                   "went_up": o.went_up},
             })
-        forecasts.sort(key=lambda f: (["oc", "1d", "5d"].index(f["horizon"]), not f["is_primary"], f["model_version"]))
+        move = move_calls(session, market, as_of, [symbol]).get(symbol)
+        forecasts.sort(key=lambda f: (DIRECTION.index(f["horizon"]), not f["is_primary"], f["model_version"]))
 
     return {
         "symbol": symbol, "name": listings().get((symbol, market), ("", None))[0], "market": market, "primary_model": primary, "primary_models": primaries, "forecasts": forecasts,
         "exchange_timezone": str(get_calendar(MARKETS[market].calendar).tz),
         "company": company_card(session, inst, symbol, market, forecasts),
+        "trend": trend_of(forecasts[0]["features"]) if forecasts else None,
+        "move": move, "move_record": move_record(session, backtests, market),
         "backtest": {v: {"overall": b["overall"], "verdict": b["verdict"], "this_symbol": b["by_symbol"].get(symbol),
                          "calibration": b.get("calibration", []), "by_regime": b.get("by_regime", {}),
                          "first_test_date": b["first_test_date"], "last_test_date": b["last_test_date"]}
@@ -384,7 +487,7 @@ def stock_forecast(session: Session, symbol: str, now: datetime, market: str = "
                      for v, m in live_performance(session, now, 90, symbol, market).items()},
         "upcoming_events": list_events(session, market, now.date(), now.date() + timedelta(days=14), symbol),
         "upcoming_events_note": f"{COVERAGE[market]} Shown for context only: the models do not use scheduled events.",
-        "feature_labels": FEATURES,
+        "feature_labels": LABELS,
         "disclaimer": "Probabilities from a statistical model, not investment advice. Next-day stock direction is "
                       "close to random; check the out-of-sample record before giving any forecast weight.",
     }
@@ -401,12 +504,14 @@ def todays_predictions(session: Session, now: datetime, market: str = "US", hori
         .where(Instrument.market == market, Prediction.model_version == model, Prediction.target_session == target)
     ).all() if target else []
     names = listings()
+    moves = move_calls(session, market, rows[0][0].as_of_session) if rows else {}
     items = []
     for p, sym in rows:
         feats, contribs = p.inputs["features"], p.inputs["contributions"]
         low, high = ((p.range_low, p.range_high) if p.horizon == "oc"
                      else ((p.range_low / p.last_close - 1) * 100, (p.range_high / p.last_close - 1) * 100))
-        items.append({"symbol": sym, "name": names.get((sym, market), ("", None))[0], "p_up": p.p_up, "last_close": p.last_close, "move_low_pct": round(low, 3),
+        items.append({"symbol": sym, "name": names.get((sym, market), ("", None))[0], "p_up": p.p_up, "last_close": p.last_close,
+                      "trend": trend_of(feats), "move": moves.get(sym), "move_low_pct": round(low, 3),
                       "move_high_pct": round(high, 3), "as_of_session": p.as_of_session,
                       "up_reasons": [f["label"] for f in _factors(contribs, feats, 1)[:2]],
                       "down_reasons": [f["label"] for f in _factors(contribs, feats, -1)[:2]],
@@ -421,8 +526,7 @@ def todays_predictions(session: Session, now: datetime, market: str = "US", hori
     paper = (b.get("paper") or {}) if b else {}
     return {"market": market, "horizon": horizon, "model": model, "target_session": target,
             "regime": market_regime(session, market), "careful_mode_record": careful,
-            "strong": STRONG, "strong_record": b.get("strong") if b else None,
-            "strong_down_record": b.get("strong_down") if b else None,
+            "move_record": move_record(session, backtests, market),
             "top_record": {"picks": paper["picks"], "rose": paper["picks_rose"], "per_day": PICKS} if paper.get("picks") else None,
             "made_at": rows[0][0].made_at.isoformat() if rows else None,
             "backtest": {"overall": b["overall"], "verdict": b["verdict"], "first_test_date": b["first_test_date"],
@@ -513,15 +617,16 @@ def live_paper(session: Session, market: str = "US") -> dict:
 
 
 def recent_record(session: Session, primary: str, market: str = "US") -> tuple[str | None, list[dict]]:
-    """Checked forecasts of the shown model; until it has any, those of the newest older model of the same kind
-    and forecast type that has some (labelled as such on the page), so the record is never hidden."""
+    """Checked forecasts of the shown model; until it has any, those of an older model of the same
+    forecast type that has some, the same kind of model if possible (labelled as such on the page), so the record is never hidden."""
     rows = recent_checks(session, primary, market)
     if rows:
         return primary, rows
     name, horizon = primary.split("-")[0], horizon_of(primary)
-    older = session.scalars(select(Prediction.model_version).join(PredictionOutcome).distinct()).all()
-    older = sorted((v for v in older if v.split("-")[0] == name and horizon_of(v) == horizon and v != primary),
-                   key=lambda v: int(v.rsplit("-v", 1)[-1]), reverse=True)
+    older = session.scalars(select(Prediction.model_version).join(PredictionOutcome).join(Instrument)
+                            .where(Instrument.market == market).distinct()).all()
+    older = sorted((v for v in older if not v.startswith("base_rate") and horizon_of(v) == horizon and v != primary),
+                   key=lambda v: (v.split("-")[0] == name, int(v.rsplit("-v", 1)[-1]), v), reverse=True)
     return (older[0], recent_checks(session, older[0], market)) if older else (None, [])
 
 
@@ -548,23 +653,55 @@ def remove_my_stock(session: Session, user_id: int, symbol: str, market: str = "
 
 
 def my_stocks(session: Session, user_id: int, market: str = "US", horizon: str = "oc") -> dict:
-    """The stocks a user holds, each with today's call from the shown model, flagged when it is a strong call
-    (rise or fall): the in-app alert."""
-    model = primary_model(latest_backtests(session, market), horizon)
+    """The stocks a user holds, each with today's chance, its trend, and an alert when a wild day looks likely."""
+    backtests = latest_backtests(session, market)
+    model = primary_model(backtests, horizon)
     held = session.scalars(select(WatchItem.symbol).where(WatchItem.user_id == user_id, WatchItem.market == market)
                            .order_by(WatchItem.symbol)).all()
     target = session.scalar(select(func.max(Prediction.target_session)).join(Instrument)
                             .where(Instrument.market == market, Prediction.model_version == model))
-    p_up = dict(session.execute(select(Instrument.symbol, Prediction.p_up).join(Instrument).where(
+    rows = {sym: p for sym, p in session.execute(select(Instrument.symbol, Prediction).join(Instrument).where(
         Instrument.market == market, Prediction.model_version == model, Prediction.target_session == target,
-        Instrument.symbol.in_(held))).all()) if held and target else {}
+        Instrument.symbol.in_(held))).all()} if held and target else {}
+    moves = move_calls(session, market, next(iter(rows.values())).as_of_session, held) if rows else {}
     names = listings()
-    items = []
-    for sym in held:
-        p = p_up.get(sym)
-        alert = None if p is None else "strong_up" if p >= STRONG else "strong_down" if p <= 1 - STRONG else None
-        items.append({"symbol": sym, "name": names.get((sym, market), ("", None))[0], "p_up": p, "alert": alert})
-    b = latest_backtests(session, market).get(model) or {}
-    return {"model": model, "target_session": target, "strong": STRONG, "items": items,
-            "record_up": b.get("strong"), "record_down": b.get("strong_down"),
-            "alerts": sum(1 for i in items if i["alert"])}
+    items = [{"symbol": sym, "name": names.get((sym, market), ("", None))[0], "p_up": rows[sym].p_up if sym in rows else None,
+              "trend": trend_of(rows[sym].inputs["features"]) if sym in rows else None, "move": moves.get(sym)} for sym in held]
+    return {"model": model, "target_session": target, "items": items, "move_record": move_record(session, backtests, market),
+            "alerts": sum(1 for i in items if i["move"] and i["move"]["kind"] == "wild")}
+
+
+CHECKS = {  # fixed round numbers, chosen before looking at the list
+    "profit": "Made a profit over the last year",
+    "growth": "Sales grew 5% or more in a year",
+    "cash": "Its business brought in more cash than it spent",
+    "debt": "Owes no more than its owners have in it",
+}
+
+
+def strong_businesses(session: Session, market: str = "US") -> dict:
+    """Companies that pass every one of CHECKS on their newest SEC filings, fastest sales growth first. Facts about
+    the business, not a forecast: our 3-12 month ranking tests (studies/rank_long.py) could not pick winners."""
+    model = version("logistic", "1d")
+    as_of = session.scalar(select(func.max(Prediction.as_of_session)).join(Instrument)
+                           .where(Instrument.market == market, Prediction.model_version == model))
+    rows = session.execute(select(Instrument.symbol, Prediction.last_close, Prediction.inputs).join(Instrument).where(
+        Instrument.market == market, Prediction.model_version == model, Prediction.as_of_session == as_of)).all() if as_of else []
+    names, items, known = listings(), [], 0
+    for sym, close, inputs in rows:
+        v = _valuation(sym, as_of, close)
+        if not v or None in (v["revenue_growth_pct"], v["cash_flow_yield_pct"], v["debt_to_equity"]):
+            continue  # a missing number is not a pass
+        known += 1
+        if v["pe"] is not None and v["revenue_growth_pct"] >= 5 and v["cash_flow_yield_pct"] > 0 and v["debt_to_equity"] <= 1:
+            items.append({"symbol": sym, "name": names.get((sym, market), ("", None))[0], "group": names.get((sym, market), ("", None))[1],
+                          "trend": trend_of(inputs["features"]), "last_close": close, **v})
+    items.sort(key=lambda x: -x["revenue_growth_pct"])
+    return {"as_of": as_of, "checked": known, "total": len(rows), "checks": list(CHECKS.values()), "items": items,
+            "disclaimer": "Facts from SEC filings, not a forecast and not investment advice."}
+
+
+@lru_cache(maxsize=1024)  # shortcut: the first visit after each US close takes ~12 s; store it in the nightly run if that hurts
+def _valuation(symbol: str, day, close: float) -> dict | None:
+    facts, splits = fu.load(symbol)
+    return valuation(facts, splits, day, close) if facts else None

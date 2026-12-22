@@ -10,30 +10,34 @@ About 10 minutes. Sign in as the **Client demo account** (email and password are
 
 ## The story in one line
 
-> "MarketMind predicts one thing: will each US stock end the day higher? It shows every factor behind each prediction, and how often it has really been right, even when the answer is 'about a coin flip'."
+> "Nobody can reliably tell you which stock rises tomorrow. We tell you how far it could move, whether the day looks calm or wild, and what you could lose. Every forecast is saved beforehand and checked afterwards, in public."
 
 ## Walkthrough
 
 | # | Page | Show | Say |
 |---|------|------|-----|
-| 1 | **Predictions** | Market mood (trend, bumpiness, VIX, careful mode), then "Most likely to rise / fall", the three switches | "Three kinds of prediction: open → close, overnight, and a 5-day swing, each with its own record. Careful mode says when the market itself is risky." |
-| 2 | **A stock** (click the top one) | The big chance, the three boxes, then "Why: every factor the model weighed" | "Every number the model looked at, grouped by the reason prices move, and which way it pushed today." |
-| 3 | same page | "What each model says" (disagreement), "Risk, the honest way", price tags | "Four models and a team vote. When they disagree, the page says so. Kelly sizing shows the edge is too small to bet on." |
-| 4 | **Factors** | The 25 factors in four groups, and the test results | "We only keep a factor if leaving it out makes predictions worse by more than luck." |
-| 5 | **Track record** | The verdict, year by year (2020 crash, 2022 bear market), real predictions checked day by day | The honesty moment (below). |
-| 6 | **Paper portfolio** | $100,000 following the model's own picks, with costs, every trade listed | "If it worked, the money would grow. Trading costs alone eat about a fifth a year." |
-| 7 | **Words** | The glossary | "Every term on the site, in plain words." |
+| 1 | **Predictions** | The one-sentence briefing, then "What we can predict, and what we can't" | "We tell you our score before we tell you a forecast." |
+| 1b | same page | "Calm or wild today?", and a "Results day" tag | "It says how big the move may be, not which way. We make it the night before and update it a few minutes after the open, once the opening jumps are known." |
+| 2 | same page | "Leaning up", then "Find any stock": filter Bullish, sort by range | "Up or down is close to a coin flip, so we show it as a lean. The bar is how far $1,000 could move." |
+| 3 | **A stock** (click one) | "What to expect": the range on $1,000, calm or wild, the trend | "Before you buy anything, this is what a normal day and a bad day look like." |
+| 4 | same page | The chart: averages, support and resistance, and the dashed range ahead | "Other apps draw one line into the future. We draw the range it is likely to stay inside." |
+| 5 | **Strong businesses** (on Predictions, "See all") | The four checks and the companies that pass | "Facts from official company reports. Strong businesses, not promised profits." |
+| 6 | **Track record** | Calm or wild record, then up or down, year by year | The honesty moment (below). |
 
 ## The honesty moment: say it, don't hide it
 
-- Tested on 500 S&P 500 stocks over about 16 years of days it never saw, the best model is right about **52%** of the time on close → next close and **51%** on open → close. Always guessing "up" scores about the same.
-- So a 55% is a slight lean, never a sure thing. MarketMind is a learning tool, not a stock picker or investment advice.
+- Read the numbers off the Track record page on the day; they update when the model is retested.
+- Up or down: about **50%** over the last 5 years, no better than always guessing the common direction.
+- Price range: held close to **9 times in 10**.
+- Calm or wild: better than a coin flip, but only on the small share of forecasts where the model is confident. The page shows all three facts.
 
 ## Likely questions
 
-- **"How much should I buy?"** We don't say. That depends on your money and your risk, and the model isn't better than a guess. The pretend $1,000 range shows how much a normal day can move.
+- **"Why is up or down only 50%?"** "That is the honest score for direction, so we don't ask you to bet on it. Known news is already in the price. We put our effort into what can be predicted: how much it may move."
+- **"Another app says 70% or 90%."** "Ask two things: was it tested on days the model never saw, and what does always guessing 'up' score on the same days?"
+- **"How much should I buy?"** We don't say. That depends on your money and your risk. The range on $1,000 shows how much a normal day can move.
+- **"Will the long-term companies make me money?"** We can't promise that. We tested whether such numbers pick winners 3 to 12 months ahead, and they couldn't do it reliably.
 - **"Is it live data?"** It uses end-of-day prices. Predictions are made each night after the US close, before the next open.
-- **"Can I use it on my phone?"** Yes, the layout works on phones.
 
 ## If something goes wrong
 

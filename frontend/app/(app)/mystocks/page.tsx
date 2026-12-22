@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { DayTag, TrendTag } from "@/components/Tags";
 import { Notice, Panel } from "@/components/ui";
 import { api, type MyStocks } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
@@ -14,8 +15,8 @@ export default function MyStocksPage({ searchParams }: PageProps<"/mystocks">) {
     <div className="mx-auto max-w-4xl space-y-10 pb-10 pt-4">
       <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">My stocks</h1>
       <p className="text-sm text-muted">
-        List the stocks you own or follow. Each trading day you&apos;ll see my call on each one, and an alert when it is a <b>strong call</b>:
-        a chance far enough from 50% that it is rare, with its own tested record below.
+        List the stocks you own or follow. Each trading day you&apos;ll see each one&apos;s trend and chance to rise, and an alert when a <b>wild
+        day</b> looks likely: a bigger move than usual, up or down.
       </p>
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
         <Body searchParams={searchParams} />
@@ -29,7 +30,7 @@ async function Body({ searchParams }: Pick<PageProps<"/mystocks">, "searchParams
   const res = await api<MyStocks>("/api/v1/mystocks");
   if (!res.ok) return <Notice>{res.error}</Notice>;
   const m = res.data;
-  const pct = Math.round(m.strong * 100);
+  const rec = m.move_record.backtest;
   return (
     <>
       <form action={addStock} className="flex flex-wrap gap-2">
@@ -48,9 +49,9 @@ async function Body({ searchParams }: Pick<PageProps<"/mystocks">, "searchParams
                 <Link href={`/stock/${x.symbol}`} className="min-w-0 truncate hover:text-accent">
                   <b>{x.symbol}</b> <span className="text-sm text-muted">{x.name}</span>
                 </Link>
-                <span className="flex shrink-0 items-center gap-3">
-                  {x.alert === "strong_up" && <span className="rounded bg-up/15 px-2 text-xs text-up">Strong call: rise</span>}
-                  {x.alert === "strong_down" && <span className="rounded bg-down/15 px-2 text-xs text-down">Strong call: fall</span>}
+                <span className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+                  <DayTag move={x.move} />
+                  <TrendTag trend={x.trend} />
                   <span className="num">{x.p_up == null ? "no call" : `${share(x.p_up)} rise`}</span>
                   <form action={removeStock}>
                     <input type="hidden" name="symbol" value={x.symbol} />
@@ -62,11 +63,8 @@ async function Body({ searchParams }: Pick<PageProps<"/mystocks">, "searchParams
           </ul>
         )}
         <p className="border-t border-line px-3 py-2 text-xs text-muted">
-          Strong call = {pct}% or more chance to rise, or {100 - pct}% or less.
-          {m.record_up && <> In testing, strong rise calls went up {(m.record_up.rose * 10).toFixed(1)} times in 10 ({m.record_up.n.toLocaleString()} calls).</>}
-          {m.record_down && <> Strong fall calls went down {(m.record_down.rose * 10).toFixed(1)} times in 10 ({m.record_down.n.toLocaleString()} calls).</>}
-          {" "}Most days few stocks reach it: fewer, better calls.
-          Alerts show here and on the home page; email or phone alerts can be added later.
+          {rec && <>In testing, confident calm or wild calls were right {Math.round(rec.right * 100)} times in 100 ({rec.n.toLocaleString()} calls). </>}
+          They say how big the move may be, never which way. Alerts show here and on the home page.
         </p>
       </Panel>
     </>

@@ -17,8 +17,8 @@ from app.providers.base import MarketDataProvider, ProviderError
 from app.providers.yahoo import market_provider
 from app.forecasting.factors import factor_board
 from app.forecasting.service import (MyStocksError, add_my_stock, latest_backtests, latest_factor_study, live_paper,
-                                     live_performance, my_stocks, primary_model, recent_record, remove_my_stock,
-                                     stock_forecast, todays_predictions)
+                                     live_performance, move_record, my_stocks, primary_model, recent_record, remove_my_stock,
+                                     stock_forecast, strong_businesses, todays_predictions)
 from app.services.indicators import compute_indicators
 from app.markets import MARKETS, UNSUPPORTED
 from app.services.auth import AuthError, CodeRequired, admin_role, is_admin, login, login_code, logout, register, user_for_token
@@ -354,6 +354,7 @@ def forecast_performance(
     return {"market": market, "window_days": window, "horizon": horizon,
             "live": live_performance(session, now, window, market=market),
             "backtest": backtest, "primary": primary, "recent": recent, "recent_model": recent_model,
+            "move_record": move_record(session, backtest, market),
             "disclaimer": DISCLAIMER}
 
 
@@ -371,6 +372,12 @@ def paper(session: Annotated[Session, Depends(get_session)], market: MarketCode 
     return live_paper(session, market)
 
 
+@app.get("/api/v1/longterm")
+def longterm(session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
+    """Companies whose newest SEC filings pass simple business-strength checks. Facts, not a forecast."""
+    return strong_businesses(session, market)
+
+
 def signed_in(request: Request):
     """The signed-in user; personal data always needs one, even with AUTH_REQUIRED off."""
     user = getattr(request.state, "user", None)
@@ -381,7 +388,7 @@ def signed_in(request: Request):
 
 @app.get("/api/v1/mystocks")
 def get_my_stocks(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """The stocks the user holds, with today's call for each and an alert when it is a strong call."""
+    """The stocks the user holds, with today's chance and trend for each, and an alert when a wild day looks likely."""
     return my_stocks(session, signed_in(request).id, market)
 
 

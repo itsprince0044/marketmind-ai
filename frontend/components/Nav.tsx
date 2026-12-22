@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const NAV = [["/", "Predictions"], ["/factors", "Factors"], ["/accuracy", "Track record"], ["/mystocks", "My stocks"], ["/paper", "Paper portfolio"], ["/terms", "Words"]];
+// hidden for now, pages still work: /factors, /mystocks, /paper
+const NAV = [["/", "Predictions"], ["/accuracy", "Track record"]];
 
 export function MainNav() {
   const path = usePathname();

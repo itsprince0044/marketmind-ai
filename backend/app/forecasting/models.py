@@ -14,25 +14,27 @@ from app.forecasting.dataset import FEATURE_COLUMNS
 # Bump the version whenever features, parameters or targets change: records stay comparable.
 # v2: company-filing and open-to-close features. v3: profit/sales/margin/debt features removed (they hurt).
 # v4: random forest, ensemble, 5-day swing forecasts (inputs as v3).
+# v5: learns from the last 5 years instead of everything since 2008; new calm/wild (mv) forecasts.
 # Records of older forecasts stay as they were.
 VERSIONS = {
-    "base_rate": "base_rate-v4",  # P(up) = share of up sessions in the training data. The bar to beat.
-    "logistic": "logistic-v4",  # statistical baseline: regularised linear model
-    "lightgbm": "lightgbm-v4",  # gradient-boosted trees
-    "random_forest": "random_forest-v4",  # sanity check: if boosted trees can't beat it, they are overfit
-    "ensemble": "ensemble-v4",  # the three above, weighted by how well each did over the last quarter
+    "base_rate": "base_rate-v5",  # P(up) = share of up sessions in the training data. The bar to beat.
+    "logistic": "logistic-v5",  # statistical baseline: regularised linear model
+    "lightgbm": "lightgbm-v5",  # gradient-boosted trees
+    "random_forest": "random_forest-v5",  # sanity check: if boosted trees can't beat it, they are overfit
+    "ensemble": "ensemble-v5",  # the three above, weighted by how well each did over the last quarter
 }
 PARTS = ["logistic", "lightgbm", "random_forest"]
+METHODS = {"mv": ["base_rate", "lightgbm"], "mvo": ["base_rate", "lightgbm"]}  # forecast types that don't use every method
 RECENT = 63  # sessions (about a quarter) used to weight the ensemble's parts
 
 
 def version(name: str, horizon: str = "1d") -> str:
-    """'logistic-v4' for close-to-close, 'logistic-oc-v4' for buy-at-open, sell-at-close, 'logistic-5d-v4' swing."""
+    """'logistic-v5' for close-to-close, 'logistic-oc-v5' for buy-at-open, sell-at-close, 'logistic-5d-v5' swing."""
     return VERSIONS[name] if horizon == "1d" else VERSIONS[name].replace("-v", f"-{horizon}-v")
 
 
 def horizon_of(model_version: str) -> str:
-    return next((h for h in ("oc", "5d") if f"-{h}-" in model_version), "1d")
+    return next((h for h in ("oc", "5d", "mv", "mvo") if f"-{h}-" in model_version), "1d")
 
 
 class Forecaster:

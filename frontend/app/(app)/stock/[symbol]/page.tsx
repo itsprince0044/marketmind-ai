@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { moodOfChance } from "@/components/Mind";
 import { MindDock } from "@/components/MindDock";
 import PriceChart from "@/components/PriceChart";
+import { DayTag, TrendTag } from "@/components/Tags";
 import { Notice, Panel } from "@/components/ui";
 import { api, type Company, type Daily, type FactorBoard, type Forecast, type Horizon, type StockForecast } from "@/lib/api";
 import { compact, exchangeTime, num, pct, sessionDate, tone } from "@/lib/format";
@@ -38,6 +39,8 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
   const f = fc.ok ? fc.data : null;
   const mine = f?.forecasts.filter((x) => horizonOf(x.model_version) === h) ?? [];
   const main = mine.find((x) => x.is_primary) ?? mine[0];
+  const ahead = (["1d", "5d"] as const).flatMap((k) => f?.forecasts.find((x) => x.horizon === k && x.is_primary) ?? [])
+    .map((x) => ({ date: x.target_session, low: x.range_90.low, high: x.range_90.high }));
 
   return (
     <div className="mx-auto max-w-4xl space-y-10 pb-10 pt-4">
@@ -50,6 +53,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
               <span className={`num ${tone(l.change_pct)}`}>{pct(l.change_pct)}</span> on {sessionDate(l.date)} · end-of-day, not live
             </p>
           )}
+          {f && <p className="mt-2 flex flex-wrap gap-1.5"><TrendTag trend={f.trend} /><DayTag move={f.move} /></p>}
         </div>
         <nav className="flex rounded-xl border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
           {HORIZONS.map((k) => (
@@ -65,6 +69,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         <Notice kind="info">No {HORIZON[h].long.toLowerCase()} prediction stored for {meta.symbol} yet. Predictions are made every night after the US close.</Notice>
       ) : (
         <>
+          <Today f={main} data={f} h={h} />
           <Verdict f={main} data={f} h={h} />
           <Reasons f={main} />
         </>
@@ -86,7 +91,7 @@ async function Stock({ params, searchParams }: Pick<PageProps<"/stock/[symbol]">
         </>
       )}
 
-      <Panel title="Price over the last year"><PriceChart bars={bars} /></Panel>
+      <Panel title="The price, and where it may go"><PriceChart bars={bars} ahead={ahead} /></Panel>
 
       {f && f.upcoming_events.length > 0 && (
         <Panel title="Dates to be careful around">
@@ -186,7 +191,7 @@ function Reasons({ f }: { f: Forecast }) {
   const con = (up ? f.negative_factors : f.positive_factors)[0];
   if (!pro.length) return null;
   return (
-    <Panel title={up ? "Why I think it rises" : "Why I think it falls"}>
+    <Panel title={up ? "What pushes the chance up most" : "What pushes the chance down most"}>
       <ol className="space-y-2 p-3">
         {pro.slice(0, 3).map((x, i) => (
           <li key={x.feature} className="flex gap-3">
@@ -197,9 +202,37 @@ function Reasons({ f }: { f: Forecast }) {
       </ol>
       {con && (
         <p className="border-t border-line px-3 py-2 text-sm">
-          <span className="text-muted">What could go wrong: </span>{reason(con)}.
+          <span className="text-muted">Pushing the other way: </span>{reason(con)}.
         </p>
       )}
+    </Panel>
+  );
+}
+
+const TREND_NOTE = {
+  bull: ["Bullish", "Its price and its 50-day average are both above its 200-day average."],
+  bear: ["Bearish", "Its price and its 50-day average are both below its 200-day average."],
+  sideways: ["Sideways", "Its price and its 50-day average don't agree about the 200-day average."],
+};
+
+/** What we can say with a good record: how far it may move, and whether the day looks calm or wild. */
+function Today({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon }) {
+  const [lo, hi] = rangeOf(f);
+  const held = data.backtest[f.model_version]?.overall?.range_coverage_90;
+  const m = data.move, rec = data.move_record.backtest;
+  const wild = m && m.p_wild >= 0.5;
+  return (
+    <Panel title="What to expect">
+      <div className="grid gap-3 p-3 sm:grid-cols-3">
+        <Box label="Likely range on $1,000" value={`${onThousand(lo)} to ${onThousand(hi)}`}
+          note={`${HELD[h][0].toUpperCase()}${HELD[h].slice(1)}, before fees.${held ? ` Ranges like this held ${Math.round(held * 100)} times in 100 in testing.` : ""}`} />
+        {m && (
+          <Box text label={`Calm or wild, ${sessionDate(m.target_session)}${m.at_open ? ", after the open" : ""}`}
+            value={m.kind ? `${m.kind === "wild" ? "Wild" : "Calm"} day likely` : "Could be either"}
+            note={`${share(wild ? m.p_wild : 1 - m.p_wild, 0)} chance of a ${wild ? "bigger" : "smaller"} move than its usual ±${num(m.typical_pct, 1)}% from open to close, up or down.${m.earnings ? " Its results come out that day, which usually means a bigger move." : ""}${m.kind && rec ? ` Confident calls like this were right ${Math.round(rec.right * 100)} times in 100.` : ""}`} />
+        )}
+        {data.trend && <Box text label="Trend so far" value={TREND_NOTE[data.trend][0]} note={`${TREND_NOTE[data.trend][1]} It describes the past, not tomorrow.`} />}
+      </div>
     </Panel>
   );
 }
@@ -208,22 +241,20 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
   const up = f.p_up >= 0.5;
   const strength = Math.abs(f.p_up - 0.5);
   const word = leanWord(f.p_up);
-  const [lo, hi] = rangeOf(f);
   const bt = data.backtest[f.model_version];
   const mine = bt?.this_symbol;
   return (
     <section className="rounded-xl border border-line bg-panel p-4">
-      <p className="text-xs uppercase tracking-wide text-muted">{HORIZON[h].long} · {sessionDate(f.target_session)}</p>
+      <h2 className="text-lg font-semibold">Up or down? Close to a coin flip</h2>
+      <p className="text-sm text-muted">{HORIZON[h].long} · {sessionDate(f.target_session)}</p>
       <div className="mt-2 flex flex-wrap items-baseline gap-x-6 gap-y-2">
-        <p className={`num text-5xl font-semibold ${strength < 0.02 ? "text-muted" : up ? "text-up" : "text-down"}`}>{share(f.p_up, 0)}</p>
+        <p className={`num text-3xl font-semibold ${strength < 0.02 ? "text-muted" : up ? "text-up" : "text-down"}`}>{share(f.p_up, 0)}</p>
         <p className="text-lg">
           chance it ends {ENDS[h]}
           <span className="block text-sm text-muted">That is {word}{strength >= 0.02 ? ` towards ${up ? "up" : "down"}` : ""}.</span>
         </p>
       </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <Box label="On a pretend $1,000" value={`${onThousand(lo)} to ${onThousand(hi)}`}
-          note={`Where the money would likely end (9 times in 10), ${HELD[h]}, before fees and the buy/sell price gap.`} />
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Box label="My calls in testing" value={bt?.overall ? `${share(bt.overall.accuracy)} right` : "not tested"}
           note={bt?.overall ? `A simple guess was right ${share(bt.overall.naive_accuracy)}. ${bt.verdict.reliable ? "It beat the guess." : "It did not beat the guess."}` : "No backtest yet."} />
         <Box label={`On ${data.symbol} itself`} value={mine ? `${share(mine.accuracy)} right` : "—"}
@@ -238,9 +269,9 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
 }
 
 const RISK = {
-  Calm: "Moves less than most stocks. Smaller wins and smaller losses.",
+  Steady: "Moves less than most stocks. Smaller wins and smaller losses.",
   Normal: "Moves about as much as a typical big US stock.",
-  Wild: "Moves a lot. Big swings both ways, so the pretend $1,000 range is wide.",
+  Bumpy: "Moves a lot. Big swings both ways, so the pretend $1,000 range is wide.",
 };
 
 /** Facts about the company itself, before any prediction: what it does, how big, how jumpy. */
@@ -379,8 +410,7 @@ function Why({ f, board, labels }: { f: Forecast; board: FactorBoard | null; lab
       </div>
       </details>
       <p className="border-t border-line px-3 py-2 text-xs text-muted">
-        &ldquo;of 100&rdquo; ranks this company against the other S&amp;P 500 companies the same day (100 = highest). The share-count number comes from SEC filings, used only after they were public.{" "}
-        <Link href="/factors" className="text-accent hover:underline">Which factors help? →</Link>
+        &ldquo;of 100&rdquo; ranks this company against the other S&amp;P 500 companies the same day (100 = highest). The share-count number comes from SEC filings, used only after they were public.
       </p>
     </Panel>
   );

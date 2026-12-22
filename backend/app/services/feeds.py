@@ -4,6 +4,8 @@ Coverage (free sources only, nothing estimated):
   headlines      US + UK: Yahoo Finance RSS (per stock and market-wide). India: Google News search
                  (Yahoo's feed has no NSE news).
   earnings       US only: Nasdaq earnings calendar (upcoming).
+  results        US only: when each results report came out, from SEC 8-K filings (item 2.02), stored as the
+                 session whose prices react to it.
   ex-dividend    US: Nasdaq dividend calendar (upcoming). All markets: Yahoo (past two years).
 """
 
@@ -56,13 +58,14 @@ def is_stale(session: Session, market: str, scope: str, mode: str, now: datetime
 def _upsert_events(session: Session, rows: list[dict]) -> int:
     # one row per key (Postgres refuses to upsert the same row twice in one statement); later rows win
     rows = list({(r["instrument_id"], r["kind"], r["event_date"]): r for r in rows}.values())
-    if not rows:
-        return 0
-    stmt = insert(CorporateEvent).values(rows)
-    return len(session.execute(stmt.on_conflict_do_update(
-        index_elements=["instrument_id", "kind", "event_date"],
-        set_={c: stmt.excluded[c] for c in ("amount", "details", "source", "fetched_at")}
-    ).returning(CorporateEvent.id)).all())
+    stored = 0
+    for i in range(0, len(rows), 5000):  # Postgres takes at most 65,535 values per statement (7 per row here)
+        stmt = insert(CorporateEvent).values(rows[i:i + 5000])
+        stored += len(session.execute(stmt.on_conflict_do_update(
+            index_elements=["instrument_id", "kind", "event_date"],
+            set_={c: stmt.excluded[c] for c in ("amount", "details", "source", "fetched_at")}
+        ).returning(CorporateEvent.id)).all())
+    return stored
 
 
 def refresh_calendar(session: Session, feeds: Feeds, market: str, now: datetime) -> dict:
@@ -128,6 +131,52 @@ def _us_date(s: str | None) -> str | None:
         return datetime.strptime(s, "%m/%d/%Y").date().isoformat() if s else None
     except ValueError:
         return None
+
+
+RESULTS_YEARS = 11  # history kept for the calm/wild model: it learns from 5 years and is tested on the 5 after
+
+
+def reaction_session(accepted: str, calendar_code: str = "XNYS") -> date:
+    """The session whose prices first react to a filing accepted at `accepted` (ISO time): that session if it came
+    before the open, otherwise the next one."""
+    cal = get_calendar(calendar_code)
+    t = pd.Timestamp(accepted)
+    t = (t.tz_localize("UTC") if t.tzinfo is None else t).tz_convert(cal.tz)
+    day = pd.Timestamp(t.date())
+    if cal.is_session(day) and t < cal.session_open(day).tz_convert(cal.tz):
+        return day.date()
+    return cal.date_to_session(day + pd.Timedelta(days=1), direction="next").date()
+
+
+def refresh_results(session: Session, sec, market: str = "US", now: datetime | None = None) -> dict:
+    """Store when each company's results came out (SEC 8-K item 2.02). The newest filings each run; a stock with no
+    stored results also gets RESULTS_YEARS of older ones."""
+    now = now or datetime.now()
+    ids = dict(session.execute(select(Instrument.symbol, Instrument.id).where(
+        Instrument.market == market, Instrument.symbol.not_in(MACRO))).all())
+    known = set(session.scalars(select(CorporateEvent.instrument_id).where(CorporateEvent.kind == "results")).all())
+    cal = MARKETS[market].calendar
+    rows, failed = [], []
+    for symbol, inst_id in sorted(ids.items()):
+        try:
+            cik, _ = sec.company_for(symbol)
+            sub = sec.submissions(cik)
+            pages = [sub["filings"]["recent"]]
+            if inst_id not in known:
+                oldest = (now - timedelta(days=366 * RESULTS_YEARS)).date().isoformat()
+                pages += [sec._get("https://data.sec.gov/submissions/" + f["name"]).json()
+                          for f in sub["filings"].get("files", []) if f["filingTo"] >= oldest]
+        except ProviderError as exc:
+            failed.append(f"{symbol}: {exc}")
+            continue
+        for p in pages:
+            for form, items, accepted in zip(p["form"], p["items"], p["acceptanceDateTime"]):
+                if form == "8-K" and "2.02" in (items or "").split(","):
+                    rows.append({"instrument_id": inst_id, "kind": "results", "event_date": reaction_session(accepted, cal),
+                                 "amount": None, "details": {"filed": accepted}, "source": "sec", "fetched_at": now})
+    stored = _upsert_events(session, rows)
+    session.commit()
+    return {"stored": stored, "failed": failed}
 
 
 def list_events(session: Session, market: str, start: date, end: date, symbol: str | None = None) -> list[dict]:

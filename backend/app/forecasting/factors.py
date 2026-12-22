@@ -32,10 +32,10 @@ FACTORS = [
      "history to test."),
     ("Analyst ratings and price targets", "cannot", "These come from paid data services."),
     ("Investor sentiment and market psychology", "in_model", "Measured from prices: momentum (RSI), short-term "
-     "trend (MACD) and how unusual the last move was. Tested in Dec 2026 and left out because they lowered the "
-     "hit rate of strong calls: Bollinger Bands, Stochastic and the VIX fear index."),
+     "trend (MACD) and how unusual the last move was. Tested in Dec 2026 and left out because they didn't "
+     "make up-or-down forecasts better: Bollinger Bands, Stochastic and the VIX fear index."),
     ("Industry and sector trends", "removed", "Tested in Dec 2026: how the other companies in the stock's "
-     "industry moved over the last day and week. It lowered the hit rate of strong calls, so it is not used."),
+     "industry moved over the last day and week. It didn't make forecasts better, so it is not used."),
     ("Competitor performance", "can_add", "How rival companies in the same industry moved. Can be added from "
      "prices we already store."),
     ("Interest rates", "removed", "Tested in Dec 2026: the 10-year Treasury yield, its 20-day change and the "

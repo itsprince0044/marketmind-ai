@@ -3,8 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Titled } from "@/components/Hint";
 import { MindSays } from "@/components/Mind";
+import { Scoreboard } from "@/components/Scoreboard";
 import { Notice, Panel } from "@/components/ui";
-import { api, type Evaluation, type Horizon, type Performance } from "@/lib/api";
+import { api, type Evaluation, type Horizon, type MoveRecord, type Performance } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
 import { HORIZON, HORIZONS, asHorizon, horizonOf, modelName } from "@/lib/models";
 
@@ -61,6 +62,8 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <div className="space-y-10">
+      <Scoreboard overall={o} moves={res.data.move_record} />
+      <SureRecordPanel r={res.data.move_record} calibration={Object.entries(res.data.backtest).find(([v]) => v === `lightgbm-mv${current}`)?.[1].calibration} />
       <nav className="flex w-fit rounded-xl border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
         {HORIZONS.map((k) => (
           <Link key={k} href={link({ h: k })} aria-current={k === h ? "page" : undefined}
@@ -69,6 +72,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
           </Link>
         ))}
       </nav>
+      <h2 className="text-lg font-semibold">Up or down</h2>
       {o ? (
         <div className={`rounded-lg border px-4 py-3 ${bt.verdict.reliable ? "border-up/40 bg-up/10" : "border-accent/40 bg-accent/10"}`}>
           <p className="font-semibold">
@@ -84,14 +88,6 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
         </div>
       ) : (
         <Notice kind="info">No test results yet: they appear after the first backtest runs.</Notice>
-      )}
-
-      {o && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Score title="Our forecast was right" value={of100(o.accuracy)} note={`past test, ${o.n.toLocaleString()} forecasts`} />
-          <Score title="A simple guess was right" value={of100(o.naive_accuracy)} note={`always "${o.up_rate >= 0.5 ? "up" : "down"}", the more common outcome`} />
-          <Score title="The price range held" value={of100(o.range_coverage_90)} note="we promise about 90" />
-        </div>
       )}
 
       {bt?.by_year && <Years model={bt.by_year} base={Object.entries(backtest).find(([v]) => v.startsWith("base_rate"))?.[1].by_year} name={name} />}
@@ -142,6 +138,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
                 : `Prices rose on ${Math.round(lv.up_rate * 100)} of 100 closes in this period.`}{" "}
               A few weeks is too short to judge: the long test above is the fairer measure.
             </p>
+            <Days rows={res.data.live[liveModel!].by_day ?? []} />
           </div>
         )}
       </Panel>
@@ -187,8 +184,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
               <MetricsTable rows={backtest} />
               <p className="border-t border-line px-3 py-2 text-xs text-muted">
                 Tested {sessionDate(bt?.first_test_date ?? "")} – {sessionDate(bt?.last_test_date ?? "")} on {bt?.symbols.length} stocks ·
-                retrained every {bt?.config.refit_every_sessions} sessions on all earlier data ({bt?.config.window} window) ·
-                first {bt?.config.min_train_sessions} sessions used only for training · target: {bt?.config.target}
+                retrained every {bt?.config.refit_every_sessions} sessions on the 5 years before ({bt?.config.window}) · target: {bt?.config.target}
               </p>
             </Panel>
           )}
@@ -210,6 +206,79 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
         </div>
       </details>
       <p className="text-xs text-muted">{res.data.disclaimer}</p>
+    </div>
+  );
+}
+
+/** Our best-tested forecast: calm or wild days, counted only when the model was confident. */
+function SureRecordPanel({ r, calibration = [] }: { r: MoveRecord; calibration?: Evaluation["calibration"] }) {
+  const b = r.backtest;
+  if (!b) return null;
+  return (
+    <Panel title="Calm or wild days">
+      <div className="grid gap-3 p-3 sm:grid-cols-3">
+        <Score title="Right when confident" value={of100(b.right)} note={`${b.n.toLocaleString()} past calls; a coin flip gets 50`} />
+        <Score title="A rule of thumb was right" value={of100(b.simple_right)} note={'same calls, just guessing "wild if lately bumpy"'} />
+        <Score title="How often it is confident" value={of100(b.n / b.of)} note="of all forecasts; the rest are close to 50/50" />
+      </div>
+      <p className="px-3 pb-3 text-sm text-muted">
+        A wild day is a bigger open-to-close move than usual for that stock, up or down. Wild calls were right {of100(b.wild.right)}, calm
+        calls {of100(b.calm.right)}. It says how big the move may be, not which way.{" "}
+        {r.live ? <>Real days so far: right {of100(r.live.right)} over {r.live.n.toLocaleString()} confident calls.</> : "No real day has been checked yet."}
+        {r.at_open && <>{" "}Asked again just after the open, when the opening jumps are known, confident calls were right {of100(r.at_open.right)}{" "}
+          ({r.at_open.n.toLocaleString()} calls{r.at_open_live ? `; real days: ${of100(r.at_open_live.right)}` : ""}).</>}
+      </p>
+      {calibration.length > 0 && (
+        <div className="border-t border-line p-3">
+          <h3 className="font-medium">Can you trust the percentages?</h3>
+          <p className="text-sm text-muted">We sorted every past forecast into five equal groups. If the two numbers are close, the chance means what it says.</p>
+          <ul className="mt-3 space-y-2 text-sm">
+            {calibration.map((c) => (
+              <li key={c.mean_forecast} className="grid grid-cols-[5.5rem_1fr_6.5rem] items-center gap-3 text-xs sm:grid-cols-[8.5rem_1fr_8.5rem] sm:text-sm">
+                <span className="num text-muted">we said {p(c.mean_forecast, 0)}</span>
+                <span className="relative h-2 rounded-full bg-raised" aria-hidden>
+                  <span className="absolute h-full rounded-full bg-accent/60" style={{ width: `${c.observed_up_rate * 100}%` }} />
+                  <span className="absolute -top-1 h-4 w-0.5 bg-ink" style={{ left: `${c.mean_forecast * 100}%` }} />
+                </span>
+                <span className="num text-right">{p(c.observed_up_rate, 0)} were wild</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <details className="border-t border-line">
+        <summary className="cursor-pointer select-none px-3 py-2 text-sm text-accent hover:underline">Year by year</summary>
+        <ul className="num grid grid-cols-2 gap-x-6 gap-y-1 px-3 pb-3 text-sm sm:grid-cols-4">
+          {Object.entries(b.by_year).map(([y, v]) => <li key={y} className="flex justify-between"><span className="text-muted">{y}</span><span title={`${v.n} calls`}>{p(v.right)}</span></li>)}
+        </ul>
+      </details>
+    </Panel>
+  );
+}
+
+/** One line per checked day, good or bad. */
+function Days({ rows }: { rows: NonNullable<Evaluation["by_day"]> }) {
+  return (
+    <div className="overflow-x-auto pt-2">
+      <table className="w-full text-sm">
+        <thead className="text-xs text-muted">
+          <tr className="border-b border-line">
+            {["Day", "Price stayed in our range", "Up or down right", "Stocks that rose"].map((t, i) => (
+              <th key={t} scope="col" className={`px-2 py-2 font-normal ${i ? "text-right" : "text-left"}`}>{t}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="num">
+          {rows.map((d) => (
+            <tr key={d.date} className="border-b border-line/60 last:border-0">
+              <td className="whitespace-nowrap px-2 py-1.5">{sessionDate(d.date).replace(/ \d{4}$/, "")}</td>
+              <td className="px-2 py-1.5 text-right">{p(d.in_range / d.n, 0)}</td>
+              <td className="px-2 py-1.5 text-right">{p(d.right / d.n, 0)}</td>
+              <td className="px-2 py-1.5 text-right text-muted">{p(d.up / d.n, 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -248,7 +317,7 @@ function Years({ model, base, name }: { model: NonNullable<Evaluation["by_year"]
         </table>
       </div>
       <p className="border-t border-line px-3 py-2 text-xs text-muted">
-        Each year was predicted by a model trained only on earlier years. A model that only works in calm years shows it here.
+        Each year was predicted by a model that learned only from the 5 years before it. A model that only works in calm years shows it here.
       </p>
     </Panel>
   );

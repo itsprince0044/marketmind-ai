@@ -50,8 +50,9 @@ services:
         while true; do
           next=$$(( $$(date +%s) + 3600 ))
           python -m app.forecast nightly; python -m app.feeds; python -m app.services.companies
-          # wait by the wall clock, a minute at a time: a plain "sleep 3600" stalls while the Mac sleeps
-          while [ $$(date +%s) -lt $$next ]; do sleep 60; done
+          # wait by the wall clock, 5 minutes at a time (a plain "sleep 3600" stalls while the Mac sleeps);
+          # each step checks whether the after-open forecast is due (US open + 5 to 60 minutes)
+          while [ $$(date +%s) -lt $$next ]; do python -m app.forecast opening; sleep 300; done
         done
 
   web:

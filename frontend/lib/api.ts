@@ -209,6 +209,7 @@ export type Evaluation = {
   by_regime?: Record<string, Group>;
   by_year?: Group;
   paper?: Paper | null;
+  by_day?: { date: string; n: number; right: number; up: number; in_range: number }[];
 };
 /** The model's own pretend $100,000 (backtest or live). */
 export type Paper = {
@@ -218,13 +219,23 @@ export type Paper = {
   by_year: Record<string, { model_pct: number; market_pct: number }>;
   curve: { date: string; model: number; market: number }[];
 };
-export type MyStocks = { model: string; target_session: string | null; strong: number; alerts: number;
-  record_up: StrongRecord | null; record_down: StrongRecord | null;
-  items: { symbol: string; name: string; p_up: number | null; alert: "strong_up" | "strong_down" | null }[] };
-export type StrongRecord = { threshold: number; n: number; days: number; of_days: number; rose: number; avg_return_pct: number };
+export type Trend = "bull" | "bear" | "sideways";
+/** Will today's open-to-close move, either way, be bigger than this stock's typical one? kind is set only when the model is confident. */
+export type DayMove = { p_wild: number; kind: "wild" | "calm" | null; typical_pct: number; target_session: string;
+  /** results come out that session */ earnings: boolean; /** set when this is the call made just after the open */ at_open: string | null };
+export type SureRecord = { threshold: number; n: number; of: number; days: number; of_days: number; right: number; right_by_day: number;
+  simple_right: number; wild: { n: number; right: number | null }; calm: { n: number; right: number | null };
+  by_year: Record<string, { n: number; right: number }> };
+export type MoveRecord = { backtest: SureRecord | null; live: SureRecord | null; overall: Metrics | null;
+  at_open: SureRecord | null; at_open_live: SureRecord | null;
+  first_test_date: string | null; last_test_date: string | null };
+export type MyStocks = { model: string; target_session: string | null; alerts: number; move_record: MoveRecord;
+  items: { symbol: string; name: string; p_up: number | null; trend: Trend | null; move: DayMove | null }[] };
+export type LongTerm = { as_of: string | null; checked: number; total: number; checks: string[]; disclaimer: string;
+  items: (Valuation & { symbol: string; name: string; group: string | null; trend: Trend | null; last_close: number })[] };
 export type PaperTrade = { date: string; symbol: string; name: string; p_up: number; return_pct: number; after_cost_pct: number };
 export type PaperResponse = { model: string; live: Paper | null; backtest: Paper | null; trades: PaperTrade[]; rules: string; disclaimer: string };
-export type Regime = { as_of: string; index: string; trend: "bull" | "bear" | "sideways"; volatility: "high" | "low";
+export type Regime = { as_of: string; index: string; trend: Trend; volatility: "high" | "low";
   volatility_now_pct: number; volatility_usual_pct: number; vix: number | null; vix_date: string | null;
   index_vs_200d_pct: number; careful_mode: boolean };
 export type Valuation = { pe: number | null; ps: number | null; pb: number | null; cash_flow_yield_pct: number | null;
@@ -269,6 +280,9 @@ export type StockForecast = {
   backtest: Record<string, { overall: Metrics | null; verdict: Verdict; this_symbol: { n: number; accuracy: number; brier: number } | null; first_test_date: string; last_test_date: string;
     calibration: { n: number; mean_forecast: number; observed_up_rate: number }[]; by_regime?: Record<string, Group> }>;
   company: Company;
+  trend: Trend | null;
+  move: DayMove | null;
+  move_record: MoveRecord;
   live_90d: Record<string, { overall: Metrics | null; verdict: Verdict }>;
   upcoming_events: CorporateEvent[];
   upcoming_events_note: string;
@@ -277,7 +291,7 @@ export type StockForecast = {
 export type RecentCheck = { symbol: string; target_session: string; p_up: number; said: "up" | "down"; actual_return_pct: number; went_up: boolean; right: boolean; in_range: boolean };
 export type Horizon = "oc" | "1d" | "5d";
 export type PredictionRow = { symbol: string; name: string; p_up: number; last_close: number; move_low_pct: number; move_high_pct: number;
-  as_of_session: string; up_reasons: string[]; down_reasons: string[]; why_up: Push[]; why_down: Push[] };
+  trend: Trend | null; move: DayMove | null; as_of_session: string; up_reasons: string[]; down_reasons: string[]; why_up: Push[]; why_down: Push[] };
 export type Predictions = {
   market: string; horizon: Horizon; model: string; target_session: string | null; made_at: string | null;
   backtest: { overall: Metrics | null; verdict: Verdict; first_test_date: string; last_test_date: string; symbols: number } | null;
@@ -285,11 +299,11 @@ export type Predictions = {
   items: PredictionRow[]; last_results: LastResults | null; disclaimer: string;
   regime: Regime | null; careful_mode_record: Group | null;
   top_record: { picks: number; rose: number; per_day: number } | null;
-  strong: number; strong_record: StrongRecord | null;
+  move_record: MoveRecord;
 };
 export type Company = { name: string; industry: string | null; group: string | null; market_cap: number | null;
   size: "Giant" | "Large" | "Medium" | "Small" | null; shares_date: string | null; daily_move_pct: number | null;
-  risk: "Calm" | "Normal" | "Wild" | null; valuation?: Valuation | null };
+  risk: "Steady" | "Normal" | "Bumpy" | null; valuation?: Valuation | null };
 export type CheckedPick = { symbol: string; name: string; p_up: number; went_up: boolean; return_pct: number };
 export type LastResults = { session: string; n: number; right: number; up_days: number;
   rose: CheckedPick[]; rose_right: number; fell: CheckedPick[]; fell_right: number };
@@ -302,7 +316,7 @@ export type FactorBoard = {
   study: { created_at: string; first_date: string; last_date: string; symbols: number; model: string;
     horizons: Record<Horizon, { all: { accuracy: number; brier: number; n: number } }> } | null;
 };
-export type Performance = { horizon: Horizon; window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; recent_model: string | null; disclaimer: string };
+export type Performance = { horizon: Horizon; window_days: number; live: Record<string, Evaluation>; backtest: Record<string, Backtest>; primary: string; recent: RecentCheck[]; recent_model: string | null; move_record: MoveRecord; disclaimer: string };
 
 export type ToolCall = { name: string; input: Record<string, unknown>; ok: boolean; retrieved_at?: string | null; error?: string };
 

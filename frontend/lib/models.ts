@@ -21,8 +21,9 @@ export function modelName(version: string): string {
 export function modelIdea(version: string): string {
   return BASE[version.split("-")[0]]?.[1] ?? "";
 }
-export function horizonOf(version: string): Horizon {
-  return version.includes("-oc-") ? "oc" : version.includes("-5d-") ? "5d" : "1d";
+/** "mv"/"mvo" are the calm-or-wild forecasts: about size, so it never belongs on an up-or-down tab. */
+export function horizonOf(version: string): Horizon | "mv" {
+  return version.includes("-mv") ? "mv" : version.includes("-oc-") ? "oc" : version.includes("-5d-") ? "5d" : "1d";
 }
 
 /** "52.4%" */

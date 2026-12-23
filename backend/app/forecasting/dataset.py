@@ -65,7 +65,8 @@ EARN = {"earn_next": "Company results come out that day", "earn_just": "Company 
 GAP = {"open_gap": "Opening jump today (%)", "open_gap_abs": "Size of today's opening jump (%)",
        "open_gap_x": "Opening jump vs a typical day (×)", "mkt_gap": "S&P 500 opening jump today (%)",
        "mkt_gap_abs": "Size of the S&P 500's opening jump (%)"}
-LABELS = FEATURES | EARN | GAP
+MOOD = {"mkt_wild": "Share of all stocks that moved a lot that day", "short_week": "Holiday week (market shut a weekday)"}
+LABELS = FEATURES | EARN | GAP | MOOD | {"vix": "Market fear gauge (VIX)"}
 
 # Which of the common "what moves a stock" factors each feature stands for. The factor page reads this.
 GROUPS = {
@@ -87,10 +88,11 @@ DIRECTION = ("oc", "1d", "5d")  # the forecast types that say up or down
 SESSIONS = {"1d": 1, "oc": 1, "5d": 5, "mv": 1, "mvo": 1}  # sessions until a forecast's result is known
 MARKET_COLUMNS = ["mkt_ret_1d", "mkt_ret_5d", "mkt_dist_sma_50", "mkt_dist_sma_200", "vix"]
 FEATURE_COLUMNS = list(FEATURES)
-EXTRA = [*EARN, *GAP]
-# inputs per forecast type; earnings and opening jumps only helped calm/wild in testing (and the jump is only
-# known after the open)
-INPUTS = {"mv": FEATURE_COLUMNS + list(EARN), "mvo": FEATURE_COLUMNS + list(EARN) + list(GAP)}
+EXTRA = [*EARN, *GAP, *MOOD]
+# inputs per forecast type; earnings, the whole market's mood and opening jumps only helped calm/wild in testing
+# (and the jump is only known after the open)
+CALM_INPUTS = FEATURE_COLUMNS + list(EARN) + list(MOOD) + ["vix"]
+INPUTS = {"mv": CALM_INPUTS, "mvo": CALM_INPUTS + list(GAP)}
 COLUMNS = ["symbol", "sector", "date", "close", *FEATURE_COLUMNS, *EXTRA, "mkt_dist_sma_200", "vix", "typical_oc", "target_return", "target_up",
            "target_oc_return", "target_oc_up", "target_5d_return", "target_5d_up", "target_mv_up"]
 
@@ -194,6 +196,16 @@ def market_features(bars: pd.DataFrame, vix: pd.DataFrame | None = None) -> pd.D
     return out
 
 
+def short_weeks(dates, calendar_code: str) -> dict:
+    """Per date: 1.0 if the NEXT session falls in a week with a weekday holiday (quiet, thin trading), else 0.0."""
+    cal = get_calendar(calendar_code)
+    days = pd.to_datetime(pd.Series(sorted(dates)))
+    sessions = cal.sessions_in_range(days.iloc[0] - pd.Timedelta(days=7), min(days.iloc[-1] + pd.Timedelta(days=21), cal.last_session)).tz_localize(None)
+    per_week = pd.Series(1, index=sessions).groupby(sessions.to_period("W")).transform("size")
+    nxt = pd.Series(sessions[1:], index=sessions[:-1])
+    return {d.date(): float(per_week[nxt[d]] < 5) if d in nxt.index else np.nan for d in days}
+
+
 def load_dataset(session: Session, market: str = "US", sessions: int | None = None) -> pd.DataFrame:
     """All symbols in `market` with enough history, for the newest `sessions` sessions (None = all stored). Columns: symbol, sector, date, close, features, targets."""
     newest = session.scalar(select(func.max(PriceBar.session_date)).join(Instrument).where(Instrument.market == market))
@@ -230,6 +242,8 @@ def load_dataset(session: Session, market: str = "US", sessions: int | None = No
     out = pd.concat(frames, ignore_index=True)
     index_gap = out.loc[out["symbol"] == MARKETS[market].index_proxy].set_index("date")["open_gap"]
     out = gap_inputs(out.assign(mkt_gap=out["date"].map(index_gap)))
+    out["mkt_wild"] = (out["oc_ret_1d"].abs() > out["typical_oc"]).groupby(out["date"]).transform("mean")
+    out["short_week"] = out["date"].map(short_weeks(out["date"].unique(), MARKETS[market].calendar))
     if sessions:
         out = out[out["date"].isin(np.sort(out["date"].unique())[-sessions:])].reset_index(drop=True)
     out[FEATURE_COLUMNS + EXTRA] = out[FEATURE_COLUMNS + EXTRA].replace([np.inf, -np.inf], np.nan)

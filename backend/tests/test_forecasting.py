@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.db import get_session
-from app.forecasting.dataset import FEATURE_COLUMNS, FUND, GROUPS, MARKET_COLUMNS, WARMUP, load_dataset, symbol_features
+from app.forecasting.dataset import FEATURE_COLUMNS, FUND, GROUPS, MARKET_COLUMNS, WARMUP, load_dataset, short_weeks, symbol_features
 from app.forecasting.evaluation import evaluate, verdict, walk_forward
 from app.forecasting.service import (factor_study, latest_factor_study, live_performance, predict_next, recent_checks, recent_record,
                                     run_backtest, score_predictions, stock_forecast)
@@ -444,3 +444,12 @@ def test_after_open_forecast(stored):
     assert opening_due(db, ten) == "already made today" and predict_open(db, ten, {"AAA": 1.0, "SPY": 1.0}) == []
     call = move_calls(db, "US", date(2025, 6, 30))["AAA"]
     assert call["at_open"] and call["p_wild"] == aaa.p_up  # the after-open call replaces the night one
+
+
+def test_short_week_flags_the_session_after():
+    # Christmas 2026 is a Friday: the week of 21-24 Dec has 4 sessions; 18 Dec forecasts 21 Dec (in that week)
+    flags = short_weeks([date(2026, 12, 10), date(2026, 12, 18), date(2026, 12, 24), date(2026, 12, 30)], "XNYS")
+    assert flags[date(2026, 12, 10)] == 0.0  # next is 11 Dec, a full week
+    assert flags[date(2026, 12, 18)] == 1.0
+    assert flags[date(2026, 12, 24)] == 1.0  # next is 28 Dec; 1 Jan 2027 is a Friday holiday
+    assert flags[date(2026, 12, 30)] == 1.0

@@ -17,11 +17,11 @@ import json
 import logging
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ from app.markets import MACRO, MARKETS
 from app.forecasting.dataset import HORIZONS
 from app.forecasting.service import factor_study, predict_next, predict_open, run_backtest, score_predictions
 from app.ingest import read_universe
-from app.models import Instrument, Prediction
+from app.models import Instrument, Prediction, PriceBar
 from app.providers.base import ProviderError
 from app.providers.sec_edgar import SecEdgarProvider
 from app.providers.yahoo import YahooProvider, market_provider
@@ -62,12 +62,26 @@ def nightly_due(session: Session, market: str, now: datetime) -> str | None:
     return f"forecasts for {as_of} already made" if done else None
 
 
-RETRIES = (60, 300)  # seconds to wait before each retry of the stocks that failed
+# seconds to wait before each retry of the stocks that failed; the long ones are for Yahoo, which most nights
+# answers without the newest day for ~2 hours (01:00-02:45 UTC)
+RETRIES = (60, 300, 1800, 3600, 3600)
+
+
+def behind(session: Session, run) -> bool:
+    """The download worked but has no price yet for the last finished session. A stock with nothing for over a
+    week (no longer traded) is not behind: retrying it would only hold up the night."""
+    report = getattr(run, "report", None) or {}
+    if not report.get("is_stale") or not report.get("last_completed_session"):
+        return False
+    newest = session.scalar(select(func.max(PriceBar.session_date)).join(Instrument)
+                            .where(Instrument.symbol == run.symbol, Instrument.market == run.market))
+    return newest is not None and newest >= date.fromisoformat(report["last_completed_session"]) - timedelta(days=7)
 
 
 def ingest_all(session: Session, provider, symbols: list[str], market: str, delay: float) -> list[str]:
     """Bring every symbol's prices up to date; returns the ones that still failed after the retries.
-    Failures come in bursts (e.g. the Mac just woke and the network isn't back yet), so retry after a wait."""
+    Failures come in bursts (e.g. the Mac just woke and the network isn't back yet), so retry after a wait.
+    A download without the newest day counts as failed too."""
     todo = symbols
     for wait in (0, *RETRIES):
         if not todo:
@@ -79,7 +93,8 @@ def ingest_all(session: Session, provider, symbols: list[str], market: str, dela
         for i, symbol in enumerate(todo):
             time.sleep(delay if i else 0)
             try:
-                if ingest_symbol(session, provider, symbol, market).status != "ok":
+                run = ingest_symbol(session, provider, symbol, market)
+                if run.status != "ok" or behind(session, run):
                     failed.append(symbol)
             except ProviderError as exc:
                 failed.append(symbol)

@@ -62,7 +62,7 @@ async function Tracker({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <div className="space-y-10">
-      <Scoreboard overall={o} moves={res.data.move_record} />
+      <Scoreboard overall={o} edge={!!bt?.verdict.reliable} moves={res.data.move_record} />
       <SureRecordPanel r={res.data.move_record} calibration={Object.entries(res.data.backtest).find(([v]) => v === `lightgbm-mv${current}`)?.[1].calibration} />
       <nav className="flex w-fit rounded-xl border border-line bg-panel p-0.5 text-sm" aria-label="Prediction type">
         {HORIZONS.map((k) => (

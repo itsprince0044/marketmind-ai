@@ -36,9 +36,9 @@ async function Home({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         <Notice kind="info">No {HORIZON[h].long.toLowerCase()} calls are stored yet. They are made every night after the US close.</Notice>
       ) : (
         <>
-          <Scoreboard overall={p.backtest?.overall} moves={p.move_record} />
+          <Scoreboard overall={p.backtest?.overall} edge={!!p.backtest?.verdict.reliable} moves={p.move_record} />
           <Moves p={p} />
-          <Picks rows={rising} h={h} />
+          <Picks rows={rising} h={h} edge={!!p.backtest?.verdict.reliable} />
           <section className="space-y-5">
             <h2 className="text-lg font-semibold">Find any stock</h2>
             <StockBrowser h={h} rows={p.items.map(({ symbol, name, p_up, trend, move, move_low_pct, move_high_pct }) => ({ symbol, name, p_up, trend, move, move_low_pct, move_high_pct }))} />
@@ -158,7 +158,7 @@ function Moves({ p }: { p: Predictions }) {
 }
 
 /** The three best rise calls as big cards with their reasons; the rest of the top 10 one tap away. */
-function Picks({ rows, h }: { rows: PredictionRow[]; h: Horizon }) {
+function Picks({ rows, h, edge }: { rows: PredictionRow[]; h: Horizon; edge: boolean }) {
   const card = (r: PredictionRow, i: number, big: boolean) => (
     <li key={r.symbol} className={`rounded-xl border bg-panel ${big ? "p-5" : "p-4"} border-line`}>
       <div className="flex items-start justify-between gap-3">
@@ -187,7 +187,7 @@ function Picks({ rows, h }: { rows: PredictionRow[]; h: Horizon }) {
       <div>
         <h2 className="text-lg font-semibold">Leaning up</h2>
         <p className="mt-1 max-w-2xl text-sm text-muted">
-          The highest chances to rise today. Up or down is close to a coin flip, so use these to learn what moves a price, not to place a bet.
+          The highest chances to rise today. {edge ? "Up or down is close to a coin flip" : "We have no edge on up or down: in past tests these calls did no better than always guessing \u201cup\u201d"}, so use these to learn what moves a price, not to place a bet.
         </p>
       </div>
       {rows.length === 0 ? <p className="text-muted">No stock has a better-than-even chance today.</p> : (
@@ -281,7 +281,7 @@ function Honesty({ p, h }: { p: Predictions; h: Horizon }) {
       <p>
         {!b ? "My guesses haven't been tested yet, so treat every number here as unproven."
           : reliable ? <>When I was tested on past years, I was right <b>{share(b.accuracy)}</b> of the time. Always guessing &ldquo;up&rdquo; was right {share(b.naive_accuracy)}, so I do a little better.</>
-          : <>To be honest: when I was tested on {p.backtest?.symbols} stocks over past years, I was right <b>{share(b.accuracy)}</b> of the time. Just always guessing &ldquo;{b.up_rate >= 0.5 ? "up" : "down"}&rdquo; was right {share(b.naive_accuracy)}. Nobody can really predict one day ahead, so a 55% from me is only a slight lean, never a tip.</>}
+          : <>To be honest: when I was tested on {p.backtest?.symbols} stocks over past years, I was right <b>{share(b.accuracy)}</b> of the time. Just always guessing &ldquo;{b.up_rate >= 0.5 ? "up" : "down"}&rdquo; was right {share(b.naive_accuracy)}. So I have no edge on up or down: I do no better than that plain guess. What I do well is the range a price ends in, so lean on that, never on my up-or-down call.</>}
         {live && <> In the last 90 days I was right {share(live.accuracy)} of {live.n.toLocaleString()} times.</>}
       </p>
       <p className="text-sm text-muted">

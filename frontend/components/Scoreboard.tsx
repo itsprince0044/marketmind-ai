@@ -1,12 +1,12 @@
 import type { Metrics, MoveRecord } from "@/lib/api";
 
 /** What we can and can't predict, side by side, from the past test. */
-export function Scoreboard({ overall, moves }: { overall: Metrics | null | undefined; moves: MoveRecord }) {
+export function Scoreboard({ overall, edge, moves }: { overall: Metrics | null | undefined; edge: boolean; moves: MoveRecord }) {
   const sure = moves.backtest;
   const cards: [string, string, number, string, string][] = [];
   if (overall) cards.push(["How far a price can move", "Good", overall.range_coverage_90, "The price ended inside our range. We aim for 90.", "text-up"]);
   if (sure) cards.push(["Calm or wild day", "Better than chance, but rare", sure.right, `Only when confident: about ${Math.max(1, Math.round((sure.n / sure.of) * 100))} in 100 forecasts.`, "text-up"]);
-  if (overall) cards.push(["Up or down", "Close to a coin flip", overall.accuracy, `Always guessing the common direction: ${Math.round(overall.naive_accuracy * 1000) / 10}.`, "text-muted"]);
+  if (overall) cards.push(["Up or down", edge ? "A small edge" : "No edge: no better than a plain guess", overall.accuracy, `Always guessing the common direction: ${Math.round(overall.naive_accuracy * 1000) / 10}.`, "text-muted"]);
   if (!cards.length) return null;
   return (
     <section className="space-y-3">

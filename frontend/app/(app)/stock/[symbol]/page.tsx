@@ -177,7 +177,7 @@ function Explain({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
       {earnings && <p className="text-down">Careful: {who} reports earnings around {sessionDate(earnings.date)}. Prices often jump far more than usual then, and I don&apos;t take that into account.</p>}
       <p className="text-sm text-muted">
         {bt?.overall && !bt.verdict.reliable
-          ? <>In testing I was right {share(bt.overall.accuracy)} of the time, about the same as a simple guess. Treat this as a lesson, not a tip.</>
+          ? <>In testing I was right {share(bt.overall.accuracy)} of the time, no better than always guessing the common direction. I have no edge on up or down: treat this as a lesson, not a tip.</>
           : "This is a guess from a model, not advice to buy or sell."}
       </p>
     </>
@@ -245,7 +245,7 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
   const mine = bt?.this_symbol;
   return (
     <section className="rounded-xl border border-line bg-panel p-4">
-      <h2 className="text-lg font-semibold">Up or down? Close to a coin flip</h2>
+      <h2 className="text-lg font-semibold">Up or down? {bt?.verdict.reliable ? "Close to a coin flip" : "We have no edge here"}</h2>
       <p className="text-sm text-muted">{HORIZON[h].long} · {sessionDate(f.target_session)}</p>
       <div className="mt-2 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <p className={`num text-3xl font-semibold ${strength < 0.02 ? "text-muted" : up ? "text-up" : "text-down"}`}>{share(f.p_up, 0)}</p>
@@ -256,7 +256,7 @@ function Verdict({ f, data, h }: { f: Forecast; data: StockForecast; h: Horizon 
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Box label="My calls in testing" value={bt?.overall ? `${share(bt.overall.accuracy)} right` : "not tested"}
-          note={bt?.overall ? `A simple guess was right ${share(bt.overall.naive_accuracy)}. ${bt.verdict.reliable ? "It beat the guess." : "It did not beat the guess."}` : "No backtest yet."} />
+          note={bt?.overall ? `A simple guess was right ${share(bt.overall.naive_accuracy)}. ${bt.verdict.reliable ? "It beat the guess." : "It did not beat the guess: no edge."}` : "No backtest yet."} />
         <Box label={`On ${data.symbol} itself`} value={mine ? `${share(mine.accuracy)} right` : "—"}
           note={mine ? `Out of ${mine.n.toLocaleString()} past test days.` : "Not enough test days for this stock."} />
       </div>

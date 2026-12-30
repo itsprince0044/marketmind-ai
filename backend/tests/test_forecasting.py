@@ -164,6 +164,14 @@ def stored(db):
     return db, provider
 
 
+def test_calendar_end_skips_only_the_forecasts_past_it(stored, monkeypatch):
+    db, _ = stored
+    cal = get_calendar("XNYS")
+    monkeypatch.setattr(type(cal), "last_session", property(lambda self: pd.Timestamp("2025-07-03")))  # 3 sessions on
+    preds = predict_next(db, AFTER_CLOSE)
+    assert {p.horizon for p in preds} == {"1d", "oc", "mv"}  # 5-day swing would land after the calendar ends
+
+
 def test_predict_score_and_track(stored):
     db, provider = stored
     preds = predict_next(db, AFTER_CLOSE)

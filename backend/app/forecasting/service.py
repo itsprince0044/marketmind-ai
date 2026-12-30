@@ -176,8 +176,11 @@ def predict_next(session: Session, now: datetime, market: str = "US") -> list[Pr
     if as_of is None or pd.Timestamp(as_of) >= cal.last_session:
         raise CalendarCoverageError(f"The {cal_code} calendar has no session after {as_of} to forecast")
     after = [cal.next_session(pd.Timestamp(as_of))]
-    while len(after) < max(SESSIONS.values()):
+    while len(after) < max(SESSIONS.values()) and after[-1] < cal.last_session:
         after.append(cal.next_session(after[-1]))
+    # near the calendar's end (holidays not yet published) skip only the forecasts that reach past it
+    if short := [h for h in HORIZONS if SESSIONS[h] > len(after)]:
+        log.warning("%s: calendar ends %s, no %s forecasts tonight", market, cal.last_session.date(), "/".join(short))
     target = after[0].date()
     if now >= cal.session_open(pd.Timestamp(target)):
         raise ValueError(f"Too late: the {target} session has already opened")
@@ -187,7 +190,7 @@ def predict_next(session: Session, now: datetime, market: str = "US") -> list[Pr
     latest = latest[latest["date"] == as_of].reset_index(drop=True)  # stale symbols get no forecast
     if latest.empty or data["target_up"].notna().sum() == 0:
         return []
-    targets = {h: after[SESSIONS[h] - 1].date() for h in HORIZONS if h != "mvo"}  # "mvo" waits for the open
+    targets = {h: after[SESSIONS[h] - 1].date() for h in HORIZONS if h != "mvo" and h not in short}  # "mvo" waits for the open
     return _store(session, market, data, latest, as_of, targets, now)
 
 

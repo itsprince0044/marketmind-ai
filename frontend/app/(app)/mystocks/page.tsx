@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { DayTag, TrendTag } from "@/components/Tags";
 import { Notice, Panel } from "@/components/ui";
-import { api, type MyStocks } from "@/lib/api";
+import { cookies } from "next/headers";
+import { api, guestStocks, GUEST_STOCKS_COOKIE, type MyStocks, signedIn } from "@/lib/api";
 import { sessionDate } from "@/lib/format";
 import { share } from "@/lib/models";
 import { addStock, removeStock } from "@/lib/mystocks-actions";
@@ -27,7 +28,9 @@ export default function MyStocksPage({ searchParams }: PageProps<"/mystocks">) {
 
 async function Body({ searchParams }: Pick<PageProps<"/mystocks">, "searchParams">) {
   const error = (await searchParams).error;
-  const res = await api<MyStocks>("/api/v1/mystocks");
+  const jar = await cookies();
+  const guest = (await signedIn()) ? null : guestStocks(jar.get(GUEST_STOCKS_COOKIE)?.value);
+  const res = await api<MyStocks>(guest ? `/api/v1/mystocks?symbols=${guest.join(",")}` : "/api/v1/mystocks");
   if (!res.ok) return <Notice>{res.error}</Notice>;
   const m = res.data;
   const rec = m.move_record.backtest;

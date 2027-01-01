@@ -410,8 +410,12 @@ def signed_in(request: Request):
 
 
 @app.get("/api/v1/mystocks")
-def get_my_stocks(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US") -> dict:
-    """The stocks the user holds, with today's chance and trend for each, and an alert when a wild day looks likely."""
+def get_my_stocks(request: Request, session: Annotated[Session, Depends(get_session)], market: MarketCode = "US",
+                  symbols: Annotated[str | None, Query(pattern=r"^([A-Za-z0-9.\-]{1,10}(,[A-Za-z0-9.\-]{1,10}){0,19})?$")] = None) -> dict:
+    """The stocks the user holds, with today's chance and trend for each, and an alert when a wild day looks likely.
+    Guests pass their list (kept in their browser) as `symbols`, up to 20, and need no sign-in."""
+    if symbols is not None:
+        return my_stocks(session, None, market, symbols=symbols.split(","))
     return my_stocks(session, signed_in(request).id, market)
 
 

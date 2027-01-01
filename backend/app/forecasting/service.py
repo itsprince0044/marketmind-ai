@@ -655,12 +655,19 @@ def remove_my_stock(session: Session, user_id: int, symbol: str, market: str = "
         session.commit()
 
 
-def my_stocks(session: Session, user_id: int, market: str = "US", horizon: str = "oc") -> dict:
-    """The stocks a user holds, each with today's chance, its trend, and an alert when a wild day looks likely."""
+def my_stocks(session: Session, user_id: int | None, market: str = "US", horizon: str = "oc",
+              symbols: list[str] | None = None) -> dict:
+    """The stocks a user holds (or the given symbols, for guests), each with today's chance, its trend, and an alert
+    when a wild day looks likely. Symbols MarketMind doesn't cover are left out."""
     backtests = latest_backtests(session, market)
     model = primary_model(backtests, horizon)
-    held = session.scalars(select(WatchItem.symbol).where(WatchItem.user_id == user_id, WatchItem.market == market)
-                           .order_by(WatchItem.symbol)).all()
+    if symbols is None:
+        held = session.scalars(select(WatchItem.symbol).where(WatchItem.user_id == user_id, WatchItem.market == market)
+                               .order_by(WatchItem.symbol)).all()
+    else:
+        wanted = {s.upper() for s in symbols} - set(MACRO)
+        held = session.scalars(select(Instrument.symbol).where(Instrument.market == market, Instrument.symbol.in_(wanted))
+                               .order_by(Instrument.symbol)).all() if wanted else []
     target = session.scalar(select(func.max(Prediction.target_session)).join(Instrument)
                             .where(Instrument.market == market, Prediction.model_version == model))
     rows = {sym: p for sym, p in session.execute(select(Instrument.symbol, Prediction).join(Instrument).where(

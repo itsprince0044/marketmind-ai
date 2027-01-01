@@ -6,6 +6,10 @@ import type { Push } from "@/lib/reasons";
 
 const BASE = process.env.BACKEND_URL ?? "http://127.0.0.1:8010";
 export const SESSION_COOKIE = "mm_session";
+export const GUEST_STOCKS_COOKIE = "mm_stocks";
+// a stale or expired sign-in counts as a guest, so old test logins don't lock anyone out of My stocks
+export const signedIn = async () => !!(await cookies()).get(SESSION_COOKIE) && (await api<unknown>("/api/v1/auth/me")).ok;
+export const guestStocks = (raw?: string) => (raw ? raw.split(",").filter((s) => /^[A-Z0-9.-]{1,10}$/.test(s)).slice(0, 20) : []);
 const OFFLINE = "MarketMind's data service is briefly offline. Please try again in a couple of minutes.";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };

@@ -363,6 +363,8 @@ def test_my_stocks_and_long_term(stored):
     assert out["alerts"] == int(item["move"]["kind"] == "wild")
     remove_my_stock(db, user.id, "AAA")
     assert my_stocks(db, user.id)["items"] == []
+    guest = my_stocks(db, None, symbols=["aaa", "ZZZZ"])  # a guest's list from their browser: unknown symbols dropped
+    assert [i["symbol"] for i in guest["items"]] == ["AAA"] and guest["items"][0]["p_up"] is not None
     long = strong_businesses(db)  # synthetic symbols have no SEC filings: a missing number is never a pass
     assert long["items"] == [] and long["checked"] == 0 and long["total"] == 2
 
